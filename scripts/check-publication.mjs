@@ -1,0 +1,48 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+
+const git = (...args) => execFileSync("git", args, { maxBuffer: 16 * 1024 * 1024 });
+const files = git("ls-files", "-z").toString().split("\0").filter(Boolean);
+const rootFiles = new Set([
+  "README.md", "LICENSE", ".gitattributes", "CITATION.cff", ".gitignore", ".env.local.example",
+  "package.json", "package-lock.json", "next-env.d.ts", "next.config.js",
+  "postcss.config.js", "tailwind.config.js", "tsconfig.json", "tsconfig.cat.json",
+  ".githooks/pre-commit", ".github/workflows/publication.yml",
+]);
+const allowedSources = /^(?:src\/[\w./\[\]-]+\.(?:tsx?|css)|public\/favicon\.svg|public\/game-templates\/[\w./-]+\.html|docs\/[^\\]+\.(?:md)|scripts\/[\w-]+\.mjs|supabase\/migrations\/[a-z0-9_-]+\.sql)$/u;
+const secrets = [
+  /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----/,
+  /\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{22,}|sb_secret_[\w-]{16,}|gh[pousr]_[A-Za-z0-9_]{28,}|github_pat_[A-Za-z0-9_]{50,})/,
+  /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{8,}/,
+  /postgres(?:ql)?:\/\/[^:\s/]+:[^@\s/]+@/,
+];
+// Binary assets need an explicit content review when replaced.
+const reviewedImages = new Map([
+  ["public/classroom-paper-q90.webp", "8e694136d24929d727ca16b38539fe1234efcb300140e1b0ae69640fb8ec6509"],
+  ["docs/images/guest-workshop.png", "a7743c5d92506d22986ab7f2a4a13940b416c88bb9ec501548c08140b74dfa5a"],
+]);
+let ok = true;
+function report(path, reason) {
+  ok = false;
+  console.error(path, reason);
+}
+for (const path of files) {
+  if (!rootFiles.has(path) && !allowedSources.test(path) && !reviewedImages.has(path)) {
+    report(path, "不在公开文件清单内");
+    continue;
+  }
+  const blob = git("show", ":" + path);
+  if (reviewedImages.has(path)) {
+    if (createHash("sha256").update(blob).digest("hex") !== reviewedImages.get(path)) {
+      report(path, "图片已变化，请重新检查其来源和内容");
+    }
+    continue;
+  }
+  const text = blob.toString("utf8");
+  if (blob.includes(0) || secrets.some((pattern) => pattern.test(text))) report(path, "疑似二进制数据或凭据");
+  if (path === ".env.local.example" && text.split(/\r?\n/).some((line) => line.trim() && !line.startsWith("#") && !/^[A-Z][A-Z0-9_]*=$/.test(line))) {
+    report(path, "公开配置模板必须留空");
+  }
+}
+if (!ok) process.exit(1);
+console.log("公开文件清单与凭据格式检查通过。", files.length, "个文件");

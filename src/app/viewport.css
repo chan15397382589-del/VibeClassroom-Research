@@ -1,0 +1,206 @@
+/* The document stays still. Routes allocate the remaining height below their own navigation. */
+html:has(.vibe-surface, .login-screen),
+body:has(.vibe-surface, .login-screen) {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  overscroll-behavior: none;
+}
+
+.login-screen,
+.vibe-surface {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: clip;
+}
+
+.vibe-surface.min-h-screen {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vibe-surface > header,
+.detail-topbar {
+  flex: none;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.vibe-surface > main,
+.teacher-layout {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.login-layout {
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.login-showcase { min-height: 0; }
+.login-card {
+  min-height: 0;
+  overflow: auto;
+  justify-content: safe center;
+}
+.login-card > * { flex-shrink: 0; }
+
+.vibe-surface > :is(.student-workspace, .guest-workspace, .class-task-inner) {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: clip;
+}
+.student-workspace > h1,
+.class-task-inner > :is(h1, nav, [role="group"]),
+.guest-workspace > :not(.guest-form, .guest-panels) { flex: none; }
+
+.student-workspace > :not(h1),
+.task-window,
+.guest-form,
+.guest-panels {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.task-window { padding: 2px; }
+.idea-workspace > :first-child,
+.showcase-workspace > .codex-tabs { flex: none; }
+.survey-window { min-height: 0; overflow: auto; }
+.survey-window > * { flex-shrink: 0; }
+
+.create-workspace,
+.idea-panels,
+.guest-panels,
+.showcase-panels {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: auto;
+}
+:is(.create-workspace, .idea-panels, .guest-panels, .showcase-panels) > * {
+  min-width: 0;
+  min-height: 0;
+}
+.showcase-panels > :first-child > .relative { min-height: 6rem; }
+:is(.idea-panels, .create-workspace, .showcase-panels) .game-empty { min-height: 0; }
+.guest-form {
+  display: flex;
+  flex-direction: column;
+}
+.guest-form > fieldset { min-height: 8rem; overflow: auto; }
+.guest-form > :not(fieldset) { flex: none; }
+.guest-form > button { align-self: flex-start; }
+.guest-panels > section > :not(.flex-1) { flex: none; }
+.guest-panels iframe { width: 100%; }
+
+.teacher-layout {
+  grid-template-rows: minmax(0, 1fr);
+  overflow: clip;
+}
+.teacher-layout > :is(nav,main),
+.reviewer-panes > :is(aside,section) {
+  min-height: 0;
+  overflow: auto;
+}
+.teacher-main:has(> .teacher-maker) {
+  display: flex;
+  flex-direction: column;
+}
+.teacher-main > .teacher-maker {
+  flex: 1 1 0;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: auto;
+}
+.teacher-main > .teacher-maker > * { min-height: 0; }
+.reviewer-main {
+  display: flex;
+  flex-direction: column;
+}
+.reviewer-main > * { flex: none; }
+.reviewer-main > .reviewer-panes {
+  flex: 1 0 10rem;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: auto;
+}
+.reviewer-panes > aside { align-self: stretch; }
+.detail-workspace .detail-topbar { min-width: 0; }
+.review-detail-panes > :last-child { min-width: 0; overflow: auto; }
+.vibe-surface .fixed.inset-0 > :first-child {
+  max-height: calc(100% - 1rem);
+  max-width: 100%;
+  overflow: auto;
+}
+
+/* Stacked work areas remain visible together where space permits. On very short
+   screens only the panel group scrolls, keeping the module navigation in reach. */
+@media (max-width: 1279px) {
+  .guest-panels { grid-template-rows: minmax(240px, 1.2fr) minmax(150px, 1fr); }
+  .guest-panels textarea { min-height: 3rem; }
+  .guest-panels > section > :not(.flex-1) { padding-block: .5rem; }
+}
+@media (max-width: 1160px) {
+  .teacher-main > .teacher-maker {
+    grid-template-rows: minmax(90px, .4fr) minmax(190px, 1fr) minmax(195px, 1fr);
+  }
+}
+@media (max-width: 1023px) {
+  .student-workspace > .create-workspace {
+    grid-template-rows: minmax(90px, .45fr) minmax(180px, 1fr) minmax(278px, 1.1fr);
+  }
+  .create-workspace > aside {
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
+    grid-auto-flow: column;
+  }
+  .create-workspace > aside > .border-t { display: none; }
+  .idea-panels,
+  .showcase-panels { grid-template-rows: minmax(210px, 1.25fr) minmax(155px, 1fr); }
+  .showcase-panels > div { overflow: auto; }
+  .reviewer-main > .reviewer-panes { grid-template-rows: minmax(90px, .35fr) minmax(160px, 1fr); }
+}
+@media (max-width: 860px) {
+  .login-layout { grid-template-rows: clamp(6rem, 25dvh, 22rem) minmax(0, 1fr); }
+  .login-card { width: min(100%, 540px); }
+}
+@media (max-width: 800px) {
+  .teacher-layout { grid-template-rows: auto minmax(0, 1fr); }
+  .student-detail-panes,
+  .review-detail-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: auto;
+  }
+  .student-detail-panes { grid-template-rows: minmax(110px, .7fr) minmax(140px, 1fr) minmax(150px, 1fr); }
+  .review-detail-panes { grid-template-rows: minmax(150px, 1fr) minmax(180px, 1fr); }
+  .student-detail-panes > *, .review-detail-panes > * { width: 100%; min-height: 0; min-width: 0; }
+  .review-detail-panes > :last-child > .flex-1 { min-height: 13rem; }
+  .teacher-topbar, .teacher-tools, .detail-topbar { flex-wrap: wrap; }
+}
+@media (max-height: 600px) {
+  .codex-page, .guest-workspace { padding-block: 8px; }
+  .vibe-page-title { margin-bottom: 6px; font-size: 1.35rem; }
+  .guest-workspace > .mb-5, .class-task-inner > .codex-tabs { margin-block: 3px; }
+  .guest-workspace > div:first-child p { max-height: 3em; overflow: auto; }
+  .login-card { padding-block: 12px; }
+  .login-form-mark { height: 30px; width: 30px; }
+  .login-title { margin-block: 4px 8px; }
+  .login-tabs { margin-bottom: 8px; }
+  .login-fields { gap: 8px; }
+}
+@media (max-height: 430px) and (max-width: 860px) {
+  .login-layout { grid-template-columns: minmax(0, .8fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+
+@media (max-height: 500px) {
+  .guest-workspace > [role="alert"] { max-height: 3.5rem; overflow: auto; }
+  .guest-form > fieldset { flex: none; overflow: visible; }
+  .guest-form > div:first-child { margin-bottom: .75rem; }
+  .guest-workspace > div:first-child { gap: .25rem .75rem; }
+  .guest-workspace > div:first-child p { margin-top: 0; }
+}

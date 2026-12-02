@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "引用此研究平台时请使用论文公开版本。"
+title: "VibeClassroom：AI 游戏创作课堂"
+type: software
+version: "1.0.0"
+date-released: 2026-12-02
+authors:
+  - name: "chan15397382589-del"
+repository-code: "https://github.com/chan15397382589-del/VibeClassroom-Research"
+url: "https://github.com/chan15397382589-del/VibeClassroom-Research/releases/tag/v1.0.0"
+license: MIT
+keywords:
+  - "AI-assisted learning"
+  - "game design"
+  - "educational technology"
