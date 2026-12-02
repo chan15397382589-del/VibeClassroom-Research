@@ -19,7 +19,7 @@ const secrets = [
 // Binary assets need an explicit content review when replaced.
 const reviewedImages = new Map([
   ["public/classroom-paper-q90.webp", "8e694136d24929d727ca16b38539fe1234efcb300140e1b0ae69640fb8ec6509"],
-  ["docs/images/guest-workshop.png", "a7743c5d92506d22986ab7f2a4a13940b416c88bb9ec501548c08140b74dfa5a"],
+  ["docs/images/guest-workshop.png", "0edf5ec590ed2245951bfc89e48b5ca31d6886787034e5a43fe2ab72fe34a1da"],
 ]);
 let ok = true;
 function report(path, reason) {

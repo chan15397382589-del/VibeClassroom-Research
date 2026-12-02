@@ -1,35 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createGuestChatCompletion } from "@/lib/deepseek";
 import { chatQueue } from "@/lib/requestQueue";
-import { checkRateLimit } from "@/lib/rateLimit";
+import { GUEST_COOKIE, guestErrorResponse, guestIdentity, readGuestBody, reserveGeneration } from "@/lib/guest-access";
 
 export const dynamic = "force-dynamic";
 
 type GuestMessage = { role: "user" | "assistant"; content: string };
 
 export async function POST(request: NextRequest) {
-  const contentLength = Number(request.headers.get("content-length") || 0);
-  if (contentLength > 120_000) {
-    return NextResponse.json({ error: "对话内容过长" }, { status: 413 });
-  }
-
-  const visitorKey = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim()
-    || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-    || "unknown";
-  if (!checkRateLimit(`guest-chat:${visitorKey}`, 8, 60_000).allowed) {
-    return NextResponse.json({ error: "操作太频繁，请稍后再试" }, { status: 429 });
-  }
-
-  let body: unknown;
+  let guestId: string | null;
+  let input: Record<string, unknown>;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
-  }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "请求格式错误" }, { status: 400 });
-  }
-  const input = body as Record<string, unknown>;
+    guestId = guestIdentity(request.cookies.get(GUEST_COOKIE)?.value);
+    if (!guestId) return NextResponse.json({ error: "请先登录访客账号。" }, { status: 401 });
+    const workspace = request.headers.get("x-guest-workspace");
+    if (workspace && workspace !== guestId) return NextResponse.json({ error: "访客账号已切换，请刷新工作区。" }, { status: 409 });
+    input = await readGuestBody(request, 120_000);
+  } catch (cause) { return guestErrorResponse(cause); }
   const currentCode = input.currentCode;
   const generate = input.generate === true;
   const messages = input.messages;
@@ -51,6 +38,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "已有游戏代码，请使用修改功能" }, { status: 400 });
   }
 
+  try { await reserveGeneration(guestId); }
+  catch (cause) { return guestErrorResponse(cause); }
+
   try {
     const completion = await chatQueue.add(() => createGuestChatCompletion(messages, currentCode, generate));
     const stream = new ReadableStream({
@@ -63,7 +53,7 @@ export async function POST(request: NextRequest) {
             if (content) send({ content });
           }
         } catch (error) {
-          console.error("[guest-chat] AI stream failed:", error);
+          console.error("[guest-chat] AI stream failed:", error instanceof Error ? error.name : "unknown");
           send({ error: "AI 回复中断，请重试" });
         } finally {
           send("[DONE]");

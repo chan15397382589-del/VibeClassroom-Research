@@ -115,6 +115,7 @@ export default function CatReviewerPage() {
           <span className="codex-brand-mark"><Gamepad2 size={21} aria-hidden="true" /></span>
           <h1>数字游戏作品独立评价</h1>
         </div>
+        {!authorized && <a className="btn-secondary" href="/login/teacher">返回教师入口</a>}
         {authorized && <div className="teacher-tools">
           <span className="text-sm text-zinc-700">评审者 {reviewerCode}</span>
           <button onClick={() => setShowPasswordChange((value) => !value)} className="btn-secondary">修改密码</button>
