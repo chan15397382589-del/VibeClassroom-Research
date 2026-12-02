@@ -1,5 +1,7 @@
 # VibeClassroom · AI 游戏创作课堂
 
+**[在线访问 AI 游戏创作课堂](https://www.vibeclassroom.asia)**　·　[访客体验](https://www.vibeclassroom.asia/login/guest)　·　[学生登录](https://www.vibeclassroom.asia/login/student)　·　[教师登录](https://www.vibeclassroom.asia/login/teacher)
+
 VibeClassroom 是面向小学数字游戏设计活动的开源研究平台。学生先描述角色、目标和游戏规则，再与 AI 教师「小智老师」对话，把想法做成可试玩的 HTML5 游戏。教师可以按学生、课时和会话回看创作过程，比较一次修改前后的作品。
 
 ![访客工作区，左侧为围绕示例游戏的对话，右侧可直接试玩](docs/images/guest-workshop.png)
