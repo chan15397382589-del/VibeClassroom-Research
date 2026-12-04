@@ -190,21 +190,21 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
 
   return (
     <div className="vibe-surface min-h-screen">
-      <header className="border-b border-[#d8e2f0] bg-white/95">
-        <div className="mx-auto flex min-h-16 max-w-[1500px] items-center justify-between gap-3 px-4 sm:px-7">
-          <div className="flex items-center gap-3 font-semibold"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent)] text-white"><Gamepad2 className="h-5 w-5" /></span>AI 游戏创作课堂 <span className="rounded-full bg-[#e5f2ff] px-3 py-1 text-sm text-[#1d5c89]">访客体验</span></div>
-          <button type="button" disabled={busy} onClick={signOut} className="rounded-lg border border-[#cbdbe8] px-3 py-2 text-sm font-medium hover:bg-[#edf3ff]">退出访客</button>
+      <header className="codex-topbar">
+        <div className="guest-topbar">
+          <div className="vibe-brand"><span className="codex-brand-mark"><Gamepad2 size={21} aria-hidden="true" /></span>AI 游戏创作课堂 <span className="guest-role">访客体验</span></div>
+          <button type="button" disabled={busy} onClick={signOut} className="btn-secondary">退出访客</button>
         </div>
       </header>
-      <main className="guest-workspace workshop-sheet mx-auto max-w-[1500px] px-4 py-6 sm:px-7">
+      <main className="guest-workspace workshop-sheet codex-page">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div><h1 className="vibe-page-title mb-0">制作你的网页游戏</h1><p className="mt-1 text-sm text-[#4d5d79]">草稿保存在此浏览器。生成和修改共用每天 {GUEST_DAILY_LIMIT} 次额度，北京时间零点更新。</p></div>
           <button type="button" onClick={clearGuestGame} disabled={!loaded || busy} className="flex items-center gap-2 rounded-lg border border-[#cbdbe8] bg-white px-3 py-2 text-sm font-medium hover:bg-[#edf3ff] disabled:opacity-50"><RotateCcw className="h-4 w-4" />重新开始</button>
         </div>
 
-        <div className="mb-5 flex w-fit gap-1 rounded-xl border border-[#d8e2f0] bg-white p-1" role="tablist" aria-label="访客体验阶段">
-          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "ideation"} onClick={() => setPhase("ideation")} className={`flex min-w-32 items-center justify-center gap-2 rounded-lg px-5 py-2.5 font-semibold ${phase === "ideation" ? "bg-[var(--accent)] text-white" : "text-[#4d5d79] hover:bg-[#edf3ff]"}`}><Lightbulb className="h-4 w-4" />构思</button>
-          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "create"} onClick={() => setPhase("create")} className={`flex min-w-32 items-center justify-center gap-2 rounded-lg px-5 py-2.5 font-semibold ${phase === "create" ? "bg-[var(--accent)] text-white" : "text-[#4d5d79] hover:bg-[#edf3ff]"}`}><Sparkles className="h-4 w-4" />创作</button>
+        <div className="classroom-tabs guest-tabs mb-5" role="tablist" aria-label="访客体验阶段">
+          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "ideation"} onClick={() => setPhase("ideation")}><Lightbulb size={18} aria-hidden="true" />构思</button>
+          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "create"} onClick={() => setPhase("create")}><Sparkles size={18} aria-hidden="true" />创作</button>
         </div>
 
         {error && <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700" role="alert">{error}</div>}

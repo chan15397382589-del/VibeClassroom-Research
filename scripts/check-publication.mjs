@@ -8,6 +8,7 @@ const rootFiles = new Set([
   "package.json", "package-lock.json", "next-env.d.ts", "next.config.js",
   "postcss.config.js", "tailwind.config.js", "tsconfig.json", "tsconfig.cat.json",
   ".githooks/pre-commit", ".github/workflows/publication.yml",
+  "public/fonts/OFL-NotoSerifSC.txt",
 ]);
 const allowedSources = /^(?:src\/[\w./\[\]-]+\.(?:tsx?|css)|public\/favicon\.svg|public\/game-templates\/[\w./-]+\.html|docs\/[^\\]+\.(?:md)|scripts\/[\w-]+\.mjs|supabase\/migrations\/[a-z0-9_-]+\.sql)$/u;
 const secrets = [
@@ -17,9 +18,10 @@ const secrets = [
   /postgres(?:ql)?:\/\/[^:\s/]+:[^@\s/]+@/,
 ];
 // Binary assets need an explicit content review when replaced.
-const reviewedImages = new Map([
+const reviewedAssets = new Map([
+  ["public/fonts/noto-serif-sc-headings.woff2", "3fb82b23035b7898c9ca1c7c3df875e7955f7aa21a21b8e4801cfb715a37db5f"],
   ["public/classroom-paper-q90.webp", "8e694136d24929d727ca16b38539fe1234efcb300140e1b0ae69640fb8ec6509"],
-  ["docs/images/guest-workshop.png", "0edf5ec590ed2245951bfc89e48b5ca31d6886787034e5a43fe2ab72fe34a1da"],
+  ["docs/images/guest-workshop.png", "33963482fabbb99681e17259ba6e8fc353c98ce37cb3f8f882abcaed2485ea60"],
 ]);
 let ok = true;
 function report(path, reason) {
@@ -27,14 +29,14 @@ function report(path, reason) {
   console.error(path, reason);
 }
 for (const path of files) {
-  if (!rootFiles.has(path) && !allowedSources.test(path) && !reviewedImages.has(path)) {
+  if (!rootFiles.has(path) && !allowedSources.test(path) && !reviewedAssets.has(path)) {
     report(path, "不在公开文件清单内");
     continue;
   }
   const blob = git("show", ":" + path);
-  if (reviewedImages.has(path)) {
-    if (createHash("sha256").update(blob).digest("hex") !== reviewedImages.get(path)) {
-      report(path, "图片已变化，请重新检查其来源和内容");
+  if (reviewedAssets.has(path)) {
+    if (createHash("sha256").update(blob).digest("hex") !== reviewedAssets.get(path)) {
+      report(path, "资源已变化，请重新检查其来源和内容");
     }
     continue;
   }

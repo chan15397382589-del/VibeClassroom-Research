@@ -5,7 +5,7 @@ import { supabase } from "@/components/SupabaseProvider";
 import { fetchUserProfile } from "@/lib/classroom-profile";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, Gamepad2, LogOut, UserRound } from "lucide-react";
+import { ClipboardList, Gamepad2, Images, Lightbulb, LogOut, MessagesSquare, NotebookPen, UserRound } from "lucide-react";
 
 const loaders = {
   ideation: () => import("@/components/ModuleIdeation"),
@@ -15,12 +15,12 @@ const loaders = {
   reflection: () => import("@/components/ModuleReflection"),
 };
 type ModuleId = keyof typeof loaders;
-const MODULES: { id: ModuleId; label: string }[] = [
-  { id: "ideation", label: "游戏构思" },
-  { id: "create", label: "游戏设计" },
-  { id: "showcase", label: "同伴互评" },
-  { id: "gallery", label: "班级作品" },
-  { id: "reflection", label: "我的反思" },
+const MODULES: { id: ModuleId; label: string; shortLabel: string; Icon: typeof Gamepad2 }[] = [
+  { id: "ideation", label: "游戏构思", shortLabel: "构思", Icon: Lightbulb },
+  { id: "create", label: "游戏设计", shortLabel: "设计", Icon: Gamepad2 },
+  { id: "showcase", label: "同伴互评", shortLabel: "互评", Icon: MessagesSquare },
+  { id: "gallery", label: "班级作品", shortLabel: "作品", Icon: Images },
+  { id: "reflection", label: "我的反思", shortLabel: "反思", Icon: NotebookPen },
 ];
 
 function ModuleLoader() {
@@ -121,15 +121,17 @@ export default function StudentPage() {
             <span className="codex-brand-mark"><Gamepad2 size={21} aria-hidden="true" /></span>
             <span>AI 游戏创作课堂</span>
           </div>
-          <nav className="student-nav" aria-label="学习模块">
-            {MODULES.map(({ id, label }) => (
+          <nav className="student-nav classroom-tabs" aria-label="学习模块">
+            {MODULES.map(({ id, label, shortLabel, Icon }) => (
               <button
                 type="button"
                 key={id}
+                aria-label={label}
                 onClick={() => setActiveModule(id)}
                 aria-current={activeModule === id ? "page" : undefined}
               >
-                {label}
+                <Icon size={18} aria-hidden="true" />
+                <span className="module-label">{label}</span><span className="module-label-short">{shortLabel}</span>
               </button>
             ))}
           </nav>

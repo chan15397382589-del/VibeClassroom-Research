@@ -22,8 +22,8 @@ function formatAIMessage(text: string): ReactNode[] {
     if (isQuestion) return <p key={i} className={`ai-question ${i > 0 ? "mt-1" : ""}`}>{line}</p>;
     if (isRule) return <p key={i} className={`ai-rule ${i > 0 ? "mt-1" : ""}`}>{line}</p>;
     if (positiveMatch) {
-      const parts = line.split(positiveMatch[0]);
-      return <p key={i} className={i > 0 ? "mt-1" : ""}>{parts[0]}<span className="ai-positive">{positiveMatch[0]}</span>{parts[1]}</p>;
+      const start = positiveMatch.index ?? 0;
+      return <p key={i} className={i > 0 ? "mt-1" : ""}>{line.slice(0, start)}<span className="ai-positive">{positiveMatch[0]}</span>{line.slice(start + positiveMatch[0].length)}</p>;
     }
     return <p key={i} className={i > 0 ? "mt-1" : ""}>{line}</p>;
   });

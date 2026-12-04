@@ -47,10 +47,14 @@ body:has(.vibe-surface, .login-screen) {
 }
 .login-card > * { flex-shrink: 0; }
 
+/* Align the paper, route navigation and teacher panes to the same outer edges. */
+.vibe-surface > :is(.codex-page, .teacher-layout) {
+  width: var(--desk-width);
+  margin-inline: auto;
+}
 .vibe-surface > :is(.student-workspace, .guest-workspace, .class-task-inner) {
   display: flex;
   flex-direction: column;
-  width: 100%;
   overflow: clip;
 }
 .student-workspace > h1,
