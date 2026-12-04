@@ -4,7 +4,7 @@ import { GUEST_DAILY_LIMIT } from "@/lib/guest-policy";
 import { WindowDots } from "@/components/GameWindowBar";
 
 import { useEffect, useRef, useState } from "react";
-import { Gamepad2, Lightbulb, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
+import { ArrowRight, Check, Gamepad2, Lightbulb, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
 
 type Phase = "ideation" | "create";
 type ChatMessage = { role: "user" | "assistant"; content: string };
@@ -203,8 +203,8 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
         </div>
 
         <div className="classroom-tabs guest-tabs mb-5" role="tablist" aria-label="访客体验阶段">
-          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "ideation"} onClick={() => setPhase("ideation")}><Lightbulb size={18} aria-hidden="true" />构思</button>
-          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "create"} onClick={() => setPhase("create")}><Sparkles size={18} aria-hidden="true" />创作</button>
+          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "ideation"} onClick={() => setPhase("ideation")}><Lightbulb size={18} aria-hidden="true" />构思{phase === "ideation" ? <Check className="choice-cue" aria-hidden="true" /> : <ArrowRight className="choice-cue" aria-hidden="true" />}</button>
+          <button type="button" role="tab" disabled={!loaded} aria-selected={phase === "create"} onClick={() => setPhase("create")}><Sparkles size={18} aria-hidden="true" />创作{phase === "create" ? <Check className="choice-cue" aria-hidden="true" /> : <ArrowRight className="choice-cue" aria-hidden="true" />}</button>
         </div>
 
         {error && <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700" role="alert">{error}</div>}

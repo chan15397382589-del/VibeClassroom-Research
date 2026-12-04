@@ -576,45 +576,56 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
 .student-name { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 6em; overflow: hidden; color: var(--ink-muted); font-size: .94rem; white-space: nowrap; }
 .guest-role { padding-inline-start: 10px; border-inline-start: 1px solid var(--line); color: var(--ink-muted); font-size: .92rem; font-weight: 600; }
 .vibe-surface .vibe-brand .codex-brand-mark { color: white; background: #234767; border-radius: 9px; }
+/* Role choices and classroom navigation share the login screen's card palette. */
+.role-choice, .classroom-tabs button {
+  --choice-blue: #1246be;
+  border: 1px solid #c8d4e5;
+  border-radius: 12px;
+  background: #fff;
+  color: #172e53;
+  font-weight: 650;
+  transition: border-color 150ms, background-color 150ms, box-shadow 150ms;
+}
+.role-choice svg, .classroom-tabs svg { flex: none; color: var(--choice-blue); }
+:is(.role-choice, .classroom-tabs button):hover {
+  border-color: #7697da;
+  background: #f1f6ff;
+}
+:is(.role-choice, .classroom-tabs button):focus-visible {
+  outline: 2px solid #1246be;
+  outline-offset: 2px;
+}
 .classroom-tabs {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: clamp(4px, .55vw, 9px);
   min-width: 0;
   max-width: 100%;
-  padding: 4px;
-  border: 1px solid #d1d9dd;
-  border-radius: 12px;
-  background: #f1f4f4;
 }
 .classroom-tabs button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: .42em;
   min-width: 0;
-  min-height: 44px;
-  padding-inline: clamp(8px, .85vw, 15px);
-  border-radius: 8px;
-  color: #3d5260;
+  min-height: 48px;
+  padding-inline: clamp(8px, .7vw, 13px);
   font-size: 1.0625rem;
-  font-weight: 650;
   line-height: 1.2;
   white-space: nowrap;
-  transition: background-color 130ms, color 130ms, box-shadow 130ms;
 }
-.classroom-tabs svg { flex: none; }
-.classroom-tabs button:hover { color: #193b5b; background: #dae5ed; }
 .classroom-tabs button:is([aria-current="page"], [aria-selected="true"]) {
-  color: #fff;
-  background: #234767;
-  box-shadow: 0 1px 3px #233c5630;
+  color: #163c8b;
+  background: #e9f1ff;
+  border-color: var(--choice-blue);
+  box-shadow: inset 0 -3px var(--choice-blue);
 }
-.classroom-tabs button:active { box-shadow: inset 0 0 0 2px #7897ad; }
-.classroom-tabs button:focus-visible { outline: 2px solid #a9591e; outline-offset: 1px; }
+.classroom-tabs button:active { background: #dbe8ff; }
+.classroom-tabs .choice-cue { margin-left: .1em; width: 15px; height: 15px; }
 .module-label-short { display: none; }
 .guest-tabs { width: fit-content; }
-.guest-tabs button { min-width: 7rem; }
+.guest-tabs button { min-width: 7.5rem; }
 .teacher-layout { display: grid; grid-template-columns: 198px minmax(0, 1fr); min-height: calc(100svh - 63px); }
 .teacher-nav {
   display: flex;
@@ -749,6 +760,11 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
   .teacher-projects[data-preview="true"] { grid-template-columns: minmax(0, 1fr); }
   .teacher-projects[data-preview="true"] > :nth-child(2) { min-height: 0; }
 }
+@media (min-width: 571px) and (max-width: 800px) {
+  .student-nav .choice-cue { display: none; }
+  .student-nav .module-label { display: none; }
+  .student-nav .module-label-short { display: inline; }
+}
 @media (max-width: 570px) {
   .teacher-topbar { flex-wrap: wrap; padding-block: 8px; }
   .student-tools, .teacher-tools { gap: 5px; }
@@ -759,7 +775,8 @@ button:disabled, [role="button"][aria-disabled="true"] { cursor: not-allowed; }
   .vibe-brand .codex-brand-mark { width: 27px; height: 27px; border-radius: 7px; }
   .vibe-brand .codex-brand-mark svg { width: 17px; }
   .vibe-surface { --desk-gutter: clamp(6px, 2vw, 10px); }
-  .student-nav { gap: 2px; padding: 3px; }
+  .student-nav { gap: 4px; }
+  .student-nav .choice-cue { display: none; }
   .student-nav button { flex-direction: column; gap: 2px; min-height: 46px; padding: 2px; font-size: .95rem; }
   .student-nav svg { width: 17px; height: 17px; }
   .module-label { display: none; }

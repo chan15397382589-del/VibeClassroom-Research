@@ -21,7 +21,7 @@ const secrets = [
 const reviewedAssets = new Map([
   ["public/fonts/noto-serif-sc-headings.woff2", "3fb82b23035b7898c9ca1c7c3df875e7955f7aa21a21b8e4801cfb715a37db5f"],
   ["public/classroom-paper-q90.webp", "8e694136d24929d727ca16b38539fe1234efcb300140e1b0ae69640fb8ec6509"],
-  ["docs/images/guest-workshop.png", "33963482fabbb99681e17259ba6e8fc353c98ce37cb3f8f882abcaed2485ea60"],
+  ["docs/images/guest-workshop.png", "e07d036963f8d3ec30d1fda615e6ae0e49918b8bfc3d48d134714b49c8469cfe"],
 ]);
 let ok = true;
 function report(path, reason) {

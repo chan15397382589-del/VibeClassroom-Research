@@ -212,11 +212,8 @@ body:has(.vibe-surface, .login-screen) {
 .role-choices { display: grid; gap: 12px; }
 .role-choice {
   display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 12px 18px;
-  border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: white;
-  font-weight: 650; text-decoration: none;
+  text-decoration: none;
 }
-.role-choice:hover, .role-choice:focus-visible { border-color: var(--accent); background: #edf3fd; }
-.role-choice svg { color: var(--accent); }
 .role-choice svg:last-child { margin-left: auto; }
 .role-back { display: inline-flex; align-items: center; gap: 6px; align-self: start; color: var(--accent); font-size: .9rem; }
 .role-hint { margin-top: 6px; color: var(--ink-muted); font-size: .8rem; }

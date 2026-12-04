@@ -5,7 +5,7 @@ import { supabase } from "@/components/SupabaseProvider";
 import { fetchUserProfile } from "@/lib/classroom-profile";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, Gamepad2, Images, Lightbulb, LogOut, MessagesSquare, NotebookPen, UserRound } from "lucide-react";
+import { ArrowRight, Check, ClipboardList, Gamepad2, Images, Lightbulb, LogOut, MessagesSquare, NotebookPen, UserRound } from "lucide-react";
 
 const loaders = {
   ideation: () => import("@/components/ModuleIdeation"),
@@ -132,6 +132,7 @@ export default function StudentPage() {
               >
                 <Icon size={18} aria-hidden="true" />
                 <span className="module-label">{label}</span><span className="module-label-short">{shortLabel}</span>
+                {activeModule === id ? <Check className="choice-cue" aria-hidden="true" /> : <ArrowRight className="choice-cue" aria-hidden="true" />}
               </button>
             ))}
           </nav>
