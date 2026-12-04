@@ -13,6 +13,7 @@ jobs:
       - run: node scripts/check-publication.mjs
       - run: npm ci
       - run: npm run test:admin-export
+      - run: node scripts/test-student-history.mjs
       - run: node scripts/test-cat-evaluation.mjs
       - run: npm run build
         env:

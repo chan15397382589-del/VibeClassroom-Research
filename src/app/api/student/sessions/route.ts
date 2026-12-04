@@ -18,43 +18,43 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "未登录" }, { status: 401 });
     }
 
-    // 获取所有对话文档
-    const { data: conversations, error } = await supabaseAdmin
-      .from("conversations")
-      .select("id, title, html_code, reflection, created_at, updated_at")
-      .eq("user_id", user.id)
-      .order("updated_at", { ascending: false })
-      .limit(50);
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    const id = req.nextUrl.searchParams.get("id");
+    if (id) {
+      const { data, error } = await supabaseAdmin.from("conversations")
+        .select("id, html_code").eq("user_id", user.id).eq("id", id).maybeSingle();
+      if (error) throw error;
+      return data ? NextResponse.json(data) : NextResponse.json({ error: "找不到这段对话" }, { status: 404 });
     }
 
-    // 批量获取每个对话的消息数量（避免 N+1 查询）
-    const convIds = (conversations || []).map((c: any) => c.id);
-    const countMap: Record<string, number> = {};
-    if (convIds.length > 0) {
-      const { data: msgRows } = await supabaseAdmin
-        .from("messages")
-        .select("session_id")
-        .eq("user_id", user.id)
-        .in("session_id", convIds);
-      (msgRows || []).forEach((r: any) => {
-        countMap[r.session_id] = (countMap[r.session_id] || 0) + 1;
-      });
+    const summary = req.nextUrl.searchParams.get("view") === "summary";
+    const byUser = () => supabaseAdmin.from("conversations");
+    const index = summary
+      ? byUser().select("id, title, updated_at")
+      : byUser().select("id, title, html_code, reflection, created_at, updated_at");
+    const [rows, games] = await Promise.all([
+      index.eq("user_id", user.id).order("updated_at", { ascending: false }).order("id").limit(50),
+      summary ? byUser().select("id").eq("user_id", user.id).neq("html_code", "")
+        .order("updated_at", { ascending: false }).order("id").limit(50) : null,
+    ]);
+    if (rows.error) throw rows.error;
+    if (games?.error) throw games.error;
+    const gameIds = new Set(games?.data?.map(game => game.id));
+    const ids = rows.data.map(row => row.id);
+    const counts = new Map<string, number>();
+    if (ids.length) {
+      const size = 1000;
+      for (let offset = 0; ; offset += size) {
+        const page = await supabaseAdmin.from("messages").select("session_id")
+          .eq("user_id", user.id).in("session_id", ids).order("id").range(offset, offset + size - 1);
+        if (page.error) throw page.error;
+        for (const row of page.data) counts.set(row.session_id, (counts.get(row.session_id) ?? 0) + 1);
+        if (page.data.length < size) break;
+      }
     }
-
-    const result = (conversations || []).map((conv: any) => ({
-      id: conv.id,
-      title: conv.title,
-      has_game: !!conv.html_code,
-      html_code: conv.html_code,
-      reflection: conv.reflection,
-      message_count: countMap[conv.id] || 0,
-      created_at: conv.created_at,
-      updated_at: conv.updated_at,
+    const result = rows.data.map(row => ({
+      ...row, has_game: summary ? gameIds.has(row.id) : ("html_code" in row && !!row.html_code),
+      message_count: counts.get(row.id) ?? 0,
     }));
-
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("[sessions] GET 异常:", error);

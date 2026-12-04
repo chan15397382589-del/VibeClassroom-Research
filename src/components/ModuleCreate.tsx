@@ -43,7 +43,6 @@ interface Props { userId: string; }
 interface Conversation {
   id: string;
   title: string;
-  html_code: string | null;
   has_game: boolean;
   message_count: number;
   updated_at: string;
@@ -51,8 +50,21 @@ interface Conversation {
 
 interface GameSnapshot {
   id: string;
-  html_code: string;
+  conversation_id: string | null;
   created_at: string;
+}
+
+type HistoryChoice = { kind: "conversation"; row: Conversation } | { kind: "snapshot"; row: GameSnapshot };
+type ChatLine = { role: string; content: string };
+
+async function readHistory<T>(path: string, signal: AbortSignal): Promise<T> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error("未登录");
+  const response = await fetch("/api/student/" + path, {
+    headers: { Authorization: `Bearer ${session.access_token}` }, signal, cache: "no-store",
+  });
+  if (!response.ok) throw new Error("读取历史记录失败");
+  return response.json();
 }
 
 export default function ModuleCreate({ userId }: Props) {
@@ -79,8 +91,21 @@ export default function ModuleCreate({ userId }: Props) {
   // 左侧栏状态
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [gameHistory, setGameHistory] = useState<GameSnapshot[]>([]);
-  const [peerReviews, setPeerReviews] = useState<any[]>([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+  const [loadingGames, setLoadingGames] = useState(true);
+  const [indexError, setIndexError] = useState(false);
+  const [gamesError, setGamesError] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [opening, setOpening] = useState(false);
+  const [failedChoice, setFailedChoice] = useState<HistoryChoice | null>(null);
+  const selected = useRef(false);
+  const fromDesign = useRef(false);
+  const selectionRequest = useRef<AbortController | null>(null);
+  const memoryKey = "classroom:last-conversation:" + userId;
+  const restoring = opening || !!failedChoice || (loadingHistory && !selected.current);
+  function remember(id: string) {
+    try { sessionStorage.setItem(memoryKey, id); } catch { /* Tab storage is optional. */ }
+  }
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -113,7 +138,7 @@ export default function ModuleCreate({ userId }: Props) {
             ai_prompt: aiPrompt,
             image_history: imageHistory,
           });
-          if (task.game_name) setGameTitle(task.game_name);
+          if (task.game_name) setGameTitle(current => current || task.game_name);
         }
       }
     } catch (err) { console.error(err); } finally { setDesignLoaded(true); designLoadingRef.current = false; }
@@ -143,6 +168,8 @@ export default function ModuleCreate({ userId }: Props) {
             image_history: imageHistory,
           });
           if (task.game_name) setGameTitle(task.game_name);
+          fromDesign.current = true;
+          remember("new");
           setDesignLoaded(true);
           localStorage.removeItem("designData");
         } catch (err) { console.error(err); }
@@ -150,28 +177,40 @@ export default function ModuleCreate({ userId }: Props) {
         await loadDesign();
       }
 
-      // 并行加载对话列表和游戏历史
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const token = session?.access_token;
-        if (!token) return;
-
-        const [convsRes, historyRes] = await Promise.all([
-          fetch("/api/student/sessions", { headers: { Authorization: `Bearer ${token}` } }),
-          fetch("/api/student/game-snapshots", { headers: { Authorization: `Bearer ${token}` } }),
-        ]);
-
-        if (convsRes.ok) setConversations(await convsRes.json() || []);
-        if (historyRes.ok) setGameHistory(await historyRes.json() || []);
-      } catch (err) { console.error("加载数据失败:", err); }
     };
-
-    loadAllData();
+    void loadAllData();
   }, []);
+
+  // Nothing in the conversation index depends on the design form or past game versions.
+  useEffect(() => {
+    const request = new AbortController();
+    setLoadingHistory(true);
+    setLoadingGames(true);
+    setIndexError(false);
+    setGamesError(false);
+    readHistory<Conversation[]>("sessions?view=summary", request.signal).then(rows => {
+      if (request.signal.aborted) return;
+      setConversations(rows);
+      if (selected.current || fromDesign.current) return;
+      let last: string | null = null;
+      try { last = sessionStorage.getItem(memoryKey); } catch { /* Resume from the newest entry. */ }
+      if (last === "new") return;
+      const resume = rows.find(row => row.id === last) ?? rows.find(row => row.has_game || row.message_count > 0) ?? rows[0];
+      if (resume) void openHistory({ kind: "conversation", row: resume });
+    }).catch(() => { if (!request.signal.aborted) setIndexError(true); })
+      .finally(() => { if (!request.signal.aborted) setLoadingHistory(false); });
+    readHistory<GameSnapshot[]>("game-snapshots?view=summary", request.signal).then(rows => {
+      if (!request.signal.aborted) setGameHistory(rows);
+    }).catch(() => { if (!request.signal.aborted) setGamesError(true); })
+      .finally(() => { if (!request.signal.aborted) setLoadingGames(false); });
+    return () => request.abort();
+  }, [memoryKey, historyAttempt]);
+
+  useEffect(() => () => selectionRequest.current?.abort(), []);
 
   // 根据设计数据生成初始消息
   useEffect(() => {
-    if (!designLoaded) return;
+    if (!designLoaded || selected.current) return;
     const rulesText = (designData?.game_rules || []).filter(r => r.trim());
     if (designData?.game_name) {
       // 构建包含设计信息的欢迎消息
@@ -196,8 +235,10 @@ export default function ModuleCreate({ userId }: Props) {
     }
   }, [designLoaded, designData]);
 
-  // 从同伴互评跳转回来时，加载评价并注入聊天
+  // Feedback belongs in the introductory conversation, never inside a restored transcript.
   useEffect(() => {
+    if (!designLoaded || loadingHistory || indexError || selected.current) return;
+    const request = new AbortController();
     const loadPeerReviews = async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -205,6 +246,7 @@ export default function ModuleCreate({ userId }: Props) {
         if (!token) return;
 
         const res = await fetch("/api/student/peer-reviews?mode=my_reviews", {
+          signal: request.signal,
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!res.ok) return;
@@ -212,7 +254,7 @@ export default function ModuleCreate({ userId }: Props) {
         const reviews = await res.json();
         if (!reviews || reviews.length === 0) return;
 
-        setPeerReviews(reviews);
+        if (selected.current || request.signal.aborted) return;
 
         // 构建评价摘要消息
         let reviewMsg = `  同学们对你的游戏评价来了！共 ${reviews.length} 条评价：\n\n`;
@@ -237,17 +279,11 @@ export default function ModuleCreate({ userId }: Props) {
           if (prev.some(m => m.content.includes("同学们对你的游戏评价来了"))) return prev;
           return [...prev, reviewAssistantMsg];
         });
-      } catch (err) { console.error("加载同伴评价失败:", err); }
+      } catch (err) { if (!request.signal.aborted) console.error("加载同伴评价失败:", err); }
     };
-
-    // 检查是否从同伴互评跳转过来（URL 参数或刚切换到此模块）
-    const params = new URLSearchParams(window.location.search);
-    const fromShowcase = params.get("module") === "create" && localStorage.getItem("gotoModule") === null;
-    // 也检查 messages 是否还是初始状态（只有 welcome）
-    if (messages.length <= 1 && peerReviews.length === 0) {
-      loadPeerReviews();
-    }
-  }, [messages.length]);
+    void loadPeerReviews();
+    return () => request.abort();
+  }, [designLoaded, loadingHistory, indexError]);
 
   const extractHtmlCode = (content: string): string => {
     // 1. 匹配 ```html ... ```（贪婪匹配最大的代码块）
@@ -345,31 +381,60 @@ export default function ModuleCreate({ userId }: Props) {
     return /```/.test(content) || /<html|<!DOCTYPE|<canvas|<script/i.test(content);
   };
 
-  // 加载对话
-  const loadConversation = async (conv: Conversation) => {
+  function startNew() {
+    selectionRequest.current?.abort();
+    selected.current = true;
+    remember("new");
+    setOpening(false);
+    setFailedChoice(null);
+    setCurrentConvId(null);
+    setMessages([]);
+    setRawMessages([]);
+    setHtmlCode("");
+    setLiveCode("");
+    setGameStarted(false);
+    setGameTitle(designData?.game_name ?? "");
+  }
+
+  async function openHistory(choice: HistoryChoice) {
+    if (sendingRef.current) return;
+    selected.current = true;
+    selectionRequest.current?.abort();
+    const request = new AbortController();
+    selectionRequest.current = request;
+    setOpening(true);
+    setGameTitle(designData?.game_name ?? "");
+    setFailedChoice(null);
+    setCurrentConvId(null);
+    setMessages([]);
+    setRawMessages([]);
+    setHtmlCode("");
+    setLiveCode("");
+    setGameStarted(false);
+    const conversation = choice.kind === "conversation" ? choice.row.id : choice.row.conversation_id;
+    const source = choice.kind === "conversation" ? "sessions" : "game-snapshots";
     try {
-      trackEvent("load_conversation", conv.id, { title: conv.title, hasGame: conv.has_game });
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token; if (!token) return;
-      const res = await fetch(`/api/student/messages?session_id=${conv.id}`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) {
-        const msgs = await res.json();
-        // 显示消息：助手消息去掉代码块
-        setMessages(msgs.map((m: any) => ({
-          role: m.role,
-          content: m.role === "assistant" ? extractTextOnly(m.content) : m.content,
-        })));
-        // 原始消息保留完整内容（用于发送给API）
-        setRawMessages(msgs.map((m: any) => ({ role: m.role, content: m.content })));
-        setCurrentConvId(conv.id);
-        setGameStarted(false);
-        if (conv.html_code) { setHtmlCode(conv.html_code); setLiveCode(conv.html_code); setViewMode("game"); }
-        else { setHtmlCode(""); setLiveCode(""); setViewMode("code"); }
-      }
-    } catch (err) {
-      console.error("加载对话失败:", err);
+      const [game, lines] = await Promise.all([
+        readHistory<{ html_code: string | null }>(source + "?id=" + encodeURIComponent(choice.row.id), request.signal),
+        conversation ? readHistory<ChatLine[]>("messages?session_id=" + encodeURIComponent(conversation), request.signal) : [],
+      ]);
+      if (request.signal.aborted) return;
+      const html = game.html_code ?? "";
+      setRawMessages(lines.map(({ role, content }) => ({ role, content })));
+      setMessages(lines.map(({ role, content }) => ({ role, content: role === "assistant" ? extractTextOnly(content) : content })));
+      setHtmlCode(html);
+      setLiveCode(html);
+      setViewMode(html ? "game" : "code");
+      setCurrentConvId(conversation);
+      const title = choice.kind === "conversation" ? choice.row.title : conversations.find(row => row.id === conversation)?.title;
+      if (title && title !== "新对话") setGameTitle(title);
+      remember(conversation ?? "new");
+    } catch {
+      if (!request.signal.aborted) setFailedChoice(choice);
+    } finally {
+      if (!request.signal.aborted) setOpening(false);
     }
-  };
+  }
 
   // 轮询队列状态
   const pollQueueStatus = async (): Promise<void> => {
@@ -387,10 +452,11 @@ export default function ModuleCreate({ userId }: Props) {
 
   // 自动生成游戏（MIMO 蓝图生成 - 带排队提示）
   const handleAutoGenerate = async () => {
-    if (!designData?.game_name || sendingRef.current) return;
+    if (!designData?.game_name || restoring || sendingRef.current) return;
 
     const imageUrl = selectedImage || designData?.design_image || null;
 
+    selected.current = true;
     sendingRef.current = true;
     setLoading(true);
     setViewMode("code");
@@ -460,8 +526,9 @@ export default function ModuleCreate({ userId }: Props) {
   // 图片生代码（使用MIMO图片理解）
   const handleImageToCode = async () => {
     const imageUrl = selectedImage || designData?.design_image;
-    if (!imageUrl || sendingRef.current) return;
+    if (!imageUrl || restoring || sendingRef.current) return;
 
+    selected.current = true;
     sendingRef.current = true;
     setLoading(true);
     setMessages((prev) => [...prev, { role: "user", content: "  请根据设计图生成游戏代码" }]);
@@ -497,7 +564,7 @@ export default function ModuleCreate({ userId }: Props) {
   };
 
   const handleSendWithContent = async (content: string) => {
-    if (!content.trim() || sendingRef.current) return;
+    if (!content.trim() || restoring || sendingRef.current) return;
 
     // 输入验证
     const recentUserMessages = messages.filter(m => m.role === "user").map(m => m.content);
@@ -507,6 +574,7 @@ export default function ModuleCreate({ userId }: Props) {
       return;
     }
 
+    selected.current = true;
     sendingRef.current = true;
     const userMsgObj = { role: "user", content };
     const newRaw = [...rawMessages, userMsgObj];
@@ -521,7 +589,13 @@ export default function ModuleCreate({ userId }: Props) {
       let convId = currentConvId;
       if (!convId) {
         const convRes = await fetch("/api/student/sessions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ title: designData?.game_name || "新对话" }) });
-        if (convRes.ok) { const conv = await convRes.json(); convId = conv.id; setCurrentConvId(conv.id); }
+        if (convRes.ok) {
+          const conv = await convRes.json();
+          convId = conv.id;
+          setCurrentConvId(conv.id);
+          remember(conv.id);
+          setConversations(prev => [{ id: conv.id, title: conv.title, updated_at: conv.updated_at, has_game: false, message_count: 0 }, ...prev]);
+        }
       }
       if (!convId) {
         alert("无法创建对话会话，请检查网络后重试");
@@ -540,7 +614,7 @@ export default function ModuleCreate({ userId }: Props) {
         alert("请求失败：" + (err.error || `HTTP ${res.status}`));
         setLoading(false); sendingRef.current = false; return;
       }
-      await processStream(res);
+      await processStream(res, convId);
     } catch (e: any) {
       console.error("发送失败:", e);
       if (e.name === "TimeoutError" || e.name === "AbortError") {
@@ -553,7 +627,7 @@ export default function ModuleCreate({ userId }: Props) {
 
   const handleSend = async () => { if (input.trim()) await handleSendWithContent(input.trim()); };
 
-  const processStream = async (res: Response) => {
+  const processStream = async (res: Response, conversationId: string) => {
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
     let assistantContent = "";
@@ -625,7 +699,7 @@ export default function ModuleCreate({ userId }: Props) {
       setViewMode("game");
       setGameStarted(false);
       // 保存HTML代码到对话
-      if (currentConvId) {
+      if (conversationId) {
         try {
           const { data: { session } } = await supabase.auth.getSession();
           const token = session?.access_token;
@@ -633,7 +707,7 @@ export default function ModuleCreate({ userId }: Props) {
             await fetch("/api/student/sessions", {
               method: "PATCH",
               headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-              body: JSON.stringify({ id: currentConvId, html_code: finalCode }),
+              body: JSON.stringify({ id: conversationId, html_code: finalCode }),
             });
           }
         } catch (err) { console.error(err); }
@@ -693,9 +767,10 @@ export default function ModuleCreate({ userId }: Props) {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const token = session?.access_token; if (!token) return;
-      await fetch("/api/student/sessions", { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: convId }) });
+      const response = await fetch("/api/student/sessions", { method: "DELETE", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: convId }) });
+      if (!response.ok) { alert("删除失败，请重试"); return; }
       setConversations((prev) => prev.filter((c) => c.id !== convId));
-      if (convId === currentConvId) { setCurrentConvId(null); setMessages([]); setRawMessages([]); setHtmlCode(""); }
+      if (convId === currentConvId) startNew();
     } catch (err) { console.error(err); } finally { setDeletingId(null); }
   };
 
@@ -720,11 +795,11 @@ export default function ModuleCreate({ userId }: Props) {
       <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         <div className="flex items-center justify-between border-b border-zinc-100 px-3 py-2.5">
           <span className="text-xs font-semibold text-zinc-600">我的对话</span>
-          <button onClick={() => { setCurrentConvId(null); setMessages([]); setRawMessages([]); setHtmlCode(""); setLiveCode(""); setGameStarted(false); }}
+          <button disabled={loading} onClick={startNew}
             className="rounded-md px-1.5 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-100">+ 新对话</button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-2">
-          {loadingHistory ? <p className="text-gray-400 text-center py-2 text-xs">加载中...</p> : conversations.length === 0 ? <p className="text-gray-400 text-center py-2 text-xs">暂无对话</p> : (
+          {loadingHistory ? <p className="text-gray-400 text-center py-2 text-xs">加载中...</p> : indexError ? <button onClick={() => setHistoryAttempt(n => n + 1)}>重新加载对话列表</button> : conversations.length === 0 ? <p className="text-gray-400 text-center py-2 text-xs">暂无对话</p> : (
             <div className="space-y-0.5">
               {conversations.map((conv) => (
                 <div key={conv.id} className={`flex items-center rounded-lg transition group ${currentConvId === conv.id ? "bg-indigo-100 text-indigo-700" : "hover:bg-gray-100 text-gray-600"}`}>
@@ -732,14 +807,14 @@ export default function ModuleCreate({ userId }: Props) {
                     {renamingId === conv.id ? (
                       <input autoFocus value={renameValue} onChange={(e) => setRenameValue(e.target.value)} onBlur={() => handleRename(conv.id)} onKeyDown={(e) => { if (e.key === "Enter") handleRename(conv.id); if (e.key === "Escape") setRenamingId(null); }} onClick={(e) => e.stopPropagation()} className="w-full text-xs px-1 py-0.5 border border-indigo-300 rounded outline-none" />
                     ) : (
-                      <button type="button" onClick={() => loadConversation(conv)} className="block w-full text-left">
+                      <button type="button" disabled={loading} onClick={() => { trackEvent("load_conversation", conv.id, { title: conv.title, hasGame: conv.has_game }); void openHistory({ kind: "conversation", row: conv }); }} className="block w-full text-left">
                         <span className="block text-xs font-medium truncate">{conv.has_game ? "🎮 " : "📝 "}{conv.title}</span>
                         <span className="block text-[10px] text-gray-400">{conv.message_count} 条</span>
                       </button>
                     )}
                   </div>
                   <button onClick={(e) => { e.stopPropagation(); setRenamingId(conv.id); setRenameValue(conv.title); }} className="text-gray-300 hover:text-indigo-500 p-1 transition opacity-0 group-hover:opacity-100" title="重命名">✏️</button>
-                  <button onClick={(e) => { e.stopPropagation(); deleteConversation(conv.id); }} disabled={deletingId === conv.id} className="text-gray-300 hover:text-red-500 p-1 transition opacity-0 group-hover:opacity-100" title="删除">🗑️</button>
+                  <button onClick={(e) => { e.stopPropagation(); deleteConversation(conv.id); }} disabled={opening || loading || deletingId === conv.id} className="text-gray-300 hover:text-red-500 p-1 transition opacity-0 group-hover:opacity-100" title="删除">🗑️</button>
                 </div>
               ))}
             </div>
@@ -748,8 +823,8 @@ export default function ModuleCreate({ userId }: Props) {
         <div className="border-t border-zinc-100 mx-2" />
         <div className="px-3 py-2 text-xs font-semibold text-zinc-600">历史游戏</div>
         <div className="flex-1 overflow-y-auto px-2 pb-2">
-          {gameHistory.length === 0 ? <p className="text-[10px] text-gray-400 text-center py-2">还没有生成游戏</p> : gameHistory.map((snap) => (
-            <button type="button" key={snap.id} onClick={() => { setHtmlCode(snap.html_code); setGameStarted(false); setViewMode("game"); }} className="block w-full px-2 py-1.5 rounded-lg text-left hover:bg-gray-100 text-gray-600 transition">
+          {loadingGames ? <p className="text-center text-xs">正在读取历史游戏…</p> : gamesError ? <button onClick={() => setHistoryAttempt(n => n + 1)}>重新加载历史游戏</button> : gameHistory.length === 0 ? <p className="text-[10px] text-gray-400 text-center py-2">还没有生成游戏</p> : gameHistory.map((snap) => (
+            <button type="button" key={snap.id} disabled={loading} onClick={() => void openHistory({ kind: "snapshot", row: snap })} className="block w-full px-2 py-1.5 rounded-lg text-left hover:bg-gray-100 text-gray-600 transition">
               <span className="block text-xs font-medium truncate">🎮 游戏</span>
             </button>
           ))}
@@ -762,7 +837,7 @@ export default function ModuleCreate({ userId }: Props) {
           <Bot size={22} className="shrink-0 text-indigo-600" aria-hidden="true" />
           <h2 className="shrink-0 font-bold">小智老师</h2>
           {designData?.game_name && <span className="truncate rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs text-zinc-600">{designData.game_name}</span>}
-          <button onClick={handleAutoGenerate} disabled={loading || !designData?.game_name} className="btn-secondary ml-auto shrink-0 disabled:opacity-50">自动生成</button>
+          <button onClick={handleAutoGenerate} disabled={loading || restoring || !designData?.game_name} className="btn-secondary ml-auto shrink-0 disabled:opacity-50">自动生成</button>
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* 设计图展示 - 始终显示 */}
@@ -824,6 +899,8 @@ export default function ModuleCreate({ userId }: Props) {
               </div>
             </div>
           )}
+          {opening && <p role="status" className="text-sm">正在打开对话和游戏…</p>}
+          {failedChoice && <div role="alert" className="text-sm">未能打开这条记录。 <button className="btn-secondary" onClick={() => void openHistory(failedChoice)}>重试</button></div>}
           {messages.map((msg, i) => {
             // 所有消息都提取纯文本，跳过空消息
             const displayContent = extractTextOnly(msg.content);
@@ -854,7 +931,7 @@ export default function ModuleCreate({ userId }: Props) {
           <div className="flex gap-2">
             <VoiceButton onResult={(text) => { setInput(text); lastInputMethod.current = "voice"; }} />
             <input aria-label="给小智老师的消息" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && handleSend()} placeholder="告诉小智老师，你想怎样修改游戏" className="input-field flex-1" disabled={loading} />
-            <button onClick={handleSend} disabled={loading || !input.trim()} className="btn-primary disabled:opacity-50">发送</button>
+            <button onClick={handleSend} disabled={loading || restoring || !input.trim()} className="btn-primary disabled:opacity-50">发送</button>
           </div>
         </div>
       </section>

@@ -17,20 +17,18 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "未登录" }, { status: 401 });
     }
 
-    let snapshots: any[] = [];
-    try {
-      const { data } = await supabaseAdmin
-        .from("game_snapshots")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(50);
-      snapshots = data || [];
-    } catch (err: any) {
-      console.warn("[game-snapshots] 查询失败:", err.message);
+    const id = req.nextUrl.searchParams.get("id");
+    if (id) {
+      const { data, error } = await supabaseAdmin.from("game_snapshots")
+        .select("id, conversation_id, html_code").eq("user_id", user.id).eq("id", id).maybeSingle();
+      if (error) throw error;
+      return data ? NextResponse.json(data) : NextResponse.json({ error: "找不到这个游戏版本" }, { status: 404 });
     }
-
-    return NextResponse.json(snapshots);
+    const fields = req.nextUrl.searchParams.get("view") === "summary" ? "id, conversation_id, created_at" : "*";
+    const { data, error } = await supabaseAdmin.from("game_snapshots").select(fields)
+      .eq("user_id", user.id).order("created_at", { ascending: false }).limit(50);
+    if (error) throw error;
+    return NextResponse.json(data);
   } catch (error: any) {
     console.error("[game-snapshots] GET error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
