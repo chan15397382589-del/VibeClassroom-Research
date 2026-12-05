@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Bot, Check, Gamepad2, Lightbulb, LogOut, Plus, RotateCcw, UserRound } from "lucide-react";
 import XiaozhiAvatar from "@/components/XiaozhiAvatar";
 import { GUEST_DAILY_LIMIT } from "@/lib/guest-policy";
+import { ART_FILE, clearGuestImages, pngDataUrl, saveGuestImage, useGuestImage } from "./guest-images";
 import GuestIdeation from "./GuestIdeation";
 import GuestPreview, { type PreviewMode } from "./GuestPreview";
 import { EMPTY_IDEA, readDraft, savedDraft, visibleMessage, type ChatMessage, type Draft, type GameIdea, type Phase } from "./guest-draft";
@@ -39,6 +40,15 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
   const [mode, setMode] = useState<PreviewMode>("code");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [temporaryImages, setTemporaryImages] = useState<Record<string, string>>({});
+  const selected = draft.artwork?.find(a => a.id === draft.selectedArt);
+  const selectedImage = useGuestImage(guestId, selected?.id, temporaryImages[selected?.id || ""]);
+  const gameImage = useGuestImage(guestId, draft.gameArt, temporaryImages[draft.gameArt || ""]);
+  const playableHtml = useMemo(() => {
+    if (!draft.gameArt || !htmlCode.includes(ART_FILE)) return htmlCode;
+    return gameImage.url ? htmlCode.replaceAll("./" + ART_FILE, ART_FILE).replaceAll(ART_FILE, gameImage.url) : "";
+  }, [htmlCode, draft.gameArt, gameImage.url]);
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -84,7 +94,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
     if (busyRef.current) return;
     if (next.id !== draft.id) {
       const others = history.filter(d => d.id !== next.id);
-      if (draft.messages.length || draft.htmlCode || Object.values(draft.idea).some(Boolean)) others.unshift(savedDraft(draft));
+      if (draft.messages.length || draft.htmlCode || draft.artwork?.length || draft.imagePrompt || Object.values(draft.idea).some(Boolean)) others.unshift(savedDraft(draft));
       setHistory(others);
       setDraft(next);
       setInput("");
@@ -97,8 +107,45 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
     setDraft(current => ({ ...current, messages: update(current.messages) }));
   }
 
+  async function drawImage() {
+    const prompt = draft.imagePrompt?.trim();
+    if (!prompt || busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setDrawing(true);
+    setError("");
+    try {
+      const response = await fetch("/api/guest/image", {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Guest-Workspace": guestId },
+        body: JSON.stringify({ prompt }),
+      });
+      if (response.status === 409) { window.location.replace("/guest"); return; }
+      if (response.status === 401) { window.location.replace("/login/guest"); return; }
+      if (!response.ok) {
+        const detail = await response.json().catch(() => ({}));
+        throw new Error(typeof detail.error === "string" ? detail.error : "图片生成失败，请稍后重试。");
+      }
+      const blob = await response.blob();
+      if (blob.type !== "image/png" || !blob.size) throw new Error("生图服务没有返回 PNG 图片。");
+      const url = await pngDataUrl(blob);
+      const id = crypto.randomUUID();
+      try { await saveGuestImage(guestId, id, url); }
+      catch { setTemporaryImages(current => ({ ...current, [id]: url })); }
+      setDraft(current => ({ ...current, selectedArt: id, artwork: [...(current.artwork || []), { id, prompt }] }));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "生图失败，请重试。"); }
+    finally {
+      busyRef.current = false;
+      setBusy(false);
+      setDrawing(false);
+    }
+  }
+
   async function askAi(prompt: string, generate: boolean) {
     if (busyRef.current || !prompt.trim()) return;
+    if (selected && !selectedImage.url) {
+      setError(selectedImage.failed ? "构思画面无法读取，请先在游戏构思中重新选择。" : "正在读取所选画面，请稍候。");
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setError("");
@@ -106,7 +153,10 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
       role: m.role,
       content: visibleMessage(m.content).slice(0, 4_000) || "已生成游戏代码",
     }));
-    const requestMessages = [...history, { role: "user" as const, content: prompt.slice(0, 4_000) }];
+    const artworkHint = selected && selectedImage.url
+      ? `\n使用我选择的游戏画面（${selected.prompt}）。请在游戏中用相对文件名 ${ART_FILE} 引用这张场景图，平台会嵌入 PNG。`
+      : draft.gameArt ? "\n这次使用文字构思，请移除旧的场景图引用。" : "";
+    const requestMessages = [...history, { role: "user" as const, content: prompt.slice(0, 4_000 - artworkHint.length) + artworkHint }];
     setMessages((current) => [...current, { role: "user", content: prompt }, { role: "assistant", content: "" }]);
 
     let answer = "";
@@ -160,7 +210,8 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
       if (!answer.trim()) throw new Error("AI 没有返回内容，请重试");
       const generatedHtml = extractHtml(answer);
       if (generatedHtml) {
-        setDraft(current => ({ ...current, htmlCode: generatedHtml }));
+        const gameArt = generatedHtml.includes(ART_FILE) ? (selectedImage.url ? selected?.id : draft.gameArt) : undefined;
+        setDraft(current => ({ ...current, htmlCode: generatedHtml, gameArt }));
         setMode("game");
       }
       else setError("AI 未返回完整游戏代码，请重新生成");
@@ -186,14 +237,14 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
   function sendChange() {
     const prompt = input.trim();
     if (!prompt || busyRef.current) return;
-    setInput("");
+    if (!selected || selectedImage.url) setInput("");
     void askAi(prompt, !htmlCode);
   }
 
   function downloadGame() {
-    if (!htmlCode) return;
+    if (!playableHtml) return;
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([htmlCode], { type: "text/html;charset=utf-8" }));
+    link.href = URL.createObjectURL(new Blob([playableHtml], { type: "text/html;charset=utf-8" }));
     link.download = `${(idea.name.trim() || "我的游戏").replace(/[\\/:*?"<>|]/g, "-")}.html`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 0);
@@ -207,8 +258,19 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
     } catch { setError("退出失败，请重试。"); }
   }
 
-  function clearGuestGame() {
-    if (!window.confirm("清空此访客账号在当前浏览器中的全部构思、对话和游戏？")) return;
+  async function clearGuestGame() {
+    if (busyRef.current || !window.confirm("清空此访客账号在当前浏览器中的全部构思、图片、对话和游戏？")) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await clearGuestImages(guestId);
+    } catch {
+      if ([draft, ...history].some(d => d.artwork?.some(a => !temporaryImages[a.id]))) {
+        setError("浏览器未能清空本机图片，请重试。");
+        return;
+      }
+    } finally { busyRef.current = false; setBusy(false); }
+    setTemporaryImages({});
     protectSavedData.current = false;
     setHistory([]);
     setDraft(readDraft({}));
@@ -229,7 +291,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
           <div className="vibe-brand"><span className="codex-brand-mark"><Gamepad2 size={21} aria-hidden="true" /></span><span>AI 游戏创作课堂</span></div>
           <nav className="student-nav classroom-tabs" aria-label="访客学习模块">
             {PHASES.map(({ id, label, short, Icon }) => (
-              <button key={id} aria-label={label} disabled={!loaded} aria-current={phase === id ? "page" : undefined}
+              <button key={id} aria-label={label} disabled={!loaded || drawing} aria-current={phase === id ? "page" : undefined}
                 onClick={() => setPhase(id)}>
                 <Icon size={18} aria-hidden="true" /><span className="module-label">{label}</span><span className="module-label-short">{short}</span>
                 {phase === id ? <Check className="choice-cue" aria-hidden="true" /> : <ArrowRight className="choice-cue" aria-hidden="true" />}
@@ -246,15 +308,19 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
       <main className="codex-page student-workspace workshop-sheet" data-module={phase}>
         <h1 className="vibe-page-title">{phase === "ideation" ? "游戏构思" : "游戏设计"}</h1>
         {(error || saveError) && <p role="alert" style={{ flex: "none" }} className="mb-2 max-h-16 overflow-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{[error, saveError].filter(Boolean).join(" ")}</p>}
+        {selected && temporaryImages[selected.id] && <p role="alert" style={{ flex: "none" }} className="px-3 py-1 text-sm">浏览器未能保存这张画面，请在离开前下载 PNG。</p>}
         {phase === "ideation" ? (
-          <GuestIdeation idea={idea} disabled={!loaded || busy} update={updateIdea} onContinue={() => { setError(""); setPhase("create"); }} />
+          <GuestIdeation idea={idea} disabled={!loaded || busy} update={updateIdea} onContinue={() => { setError(""); setPhase("create"); }}
+            artwork={draft.artwork || []} selectedArt={selected?.id} image={selectedImage.url} imageFailed={selectedImage.failed}
+            drawing={drawing} prompt={draft.imagePrompt || ""} onPrompt={imagePrompt => setDraft(current => ({ ...current, imagePrompt }))}
+            onDraw={drawImage} onSelect={id => setDraft(current => ({ ...current, selectedArt: id || undefined }))} />
         ) : (
           <div className="create-workspace grid grid-cols-[minmax(148px,.46fr)_minmax(0,1fr)_minmax(0,1.25fr)] gap-3 max-lg:grid-cols-1">
             <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white" aria-label="本机历史">
               <div className="flex items-center justify-between gap-1 border-b px-3 py-2">
                 <h2 className="text-sm font-bold">我的对话</h2>
                 <button className="inline-flex items-center text-xs" disabled={!loaded || busy || (!messages.length && !htmlCode)}
-                  onClick={() => selectDraft(readDraft({ idea }), "code")}><Plus size={14} />新对话</button>
+                  onClick={() => selectDraft(readDraft({ idea, selectedArt: draft.selectedArt, artwork: draft.artwork, imagePrompt: draft.imagePrompt }), "code")}><Plus size={14} />新对话</button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-2">
                 {drafts.map(item => <button key={item.id} disabled={busy} aria-current={draft.id === item.id ? "true" : undefined}
@@ -278,6 +344,10 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
                 <button className="btn-secondary ml-auto shrink-0" disabled={!loaded || busy || !idea.name.trim() || !idea.rule.trim()} onClick={generateGame}>自动生成</button>
               </div>
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" role="log" aria-label="对话内容">
+                {selectedImage.url && selected && <figure className="flex items-center gap-2 rounded-lg bg-slate-50 p-2 text-sm">
+                  <img src={selectedImage.url} alt={selected.prompt} className="h-16 w-16 rounded-md object-contain" />
+                  <figcaption className="line-clamp-3 break-words">构思画面 · {selected.prompt}</figcaption>
+                </figure>}
                 {!messages.length && <p className="text-sm text-slate-600">告诉小智老师你想做什么游戏，或点击“自动生成”使用已保存的构思。</p>}
                 {messages.map((message, index) => (
                   <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
@@ -299,7 +369,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
                 <p className="mt-1 text-xs text-slate-600">{storageNotice}</p>
               </form>
             </section>
-            <GuestPreview html={htmlCode} mode={mode} setMode={setMode} onDownload={downloadGame} />
+            <GuestPreview html={htmlCode} playableHtml={playableHtml} missingImage={gameImage.failed} mode={mode} setMode={setMode} onDownload={downloadGame} />
           </div>
         )}
       </main>

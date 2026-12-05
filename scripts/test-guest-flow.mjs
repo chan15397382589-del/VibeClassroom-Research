@@ -11,6 +11,8 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const objects = new Map();
 let generationCalls = 0;
+let imageCalls = 0;
+const samplePng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 const bucketPath = "/storage/v1/object/";
 const provider = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
@@ -25,6 +27,13 @@ const provider = createServer(async (req, res) => {
     generationCalls++;
     res.writeHead(200, { "Content-Type": "text/event-stream" });
     res.end('data: {"choices":[{"delta":{"content":"synthetic result"}}]}\n\ndata: [DONE]\n\n');
+  } else if (url.pathname === "/v1/images/generations") {
+    const image = JSON.parse(body);
+    assert.equal(image.n, 1);
+    assert.equal(image.output_format, "png");
+    assert.equal(image.size, "1024x1024");
+    imageCalls++;
+    json(200, { data: [{ b64_json: samplePng }] });
   } else if (url.pathname === bucketPath + "list/vibe-guest-access") {
     const { prefix, search = "", limit = 100 } = JSON.parse(body);
     const entries = [...objects].filter(([key]) => key.startsWith(prefix + "/"))
@@ -90,6 +99,26 @@ try {
   assert.match(header, /HttpOnly/i);
   const cookie = header.split(";")[0];
   assert.equal((await fetch(base + "/guest", { headers: { Cookie: cookie } })).status, 200);
+  const guestId = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1)).split(".")[0];
+  const image = (prompt, workspace = guestId, session = cookie) => fetch(base + "/api/guest/image", {
+    method: "POST", headers: { "Content-Type": "application/json", Cookie: session, "X-Guest-Workspace": workspace },
+    body: JSON.stringify({ prompt }),
+  });
+  assert.equal((await image("星空", guestId, "")).status, 401);
+  assert.equal((await image("星空", "another-workspace")).status, 409);
+  assert.equal((await image(" ")).status, 400);
+  assert.equal((await image("星".repeat(1001))).status, 400);
+  assert.equal(imageCalls, 0);
+  const artResults = await Promise.all([image("游戏画面"), image("游戏画面")]);
+  assert.deepEqual(artResults.map(r => r.status).sort(), [200, 429]);
+  const png = artResults.find(r => r.ok);
+  assert.equal(png.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await png.arrayBuffer()), Buffer.from(samplePng, "base64"));
+  for (let n = 1; n <= 5; n++) {
+    for (const [key, value] of objects) if (key.includes("image-account-")) value.created = new Date(Date.now() - 65000).toISOString();
+    assert.equal((await image("游戏画面")).status, n === 5 ? 429 : 200);
+  }
+  assert.equal(imageCalls, 5);
   const simultaneous = await Promise.all([chat(cookie), chat(cookie)]);
   assert.deepEqual(simultaneous.map(x => x.status).sort(), [200, 429]);
   for (const response of simultaneous) await response.text();
@@ -101,6 +130,7 @@ try {
   for (const [key, value] of objects) if (key.includes("generation-account-")) value.created = new Date(Date.now() - 65000).toISOString();
   assert.equal((await chat(cookie)).status, 429);
   assert.equal(generationCalls, 5);
+  assert.equal([...objects.keys()].filter(k => k.includes("generation-site-")).length, 10);
   const siteFirst = [...objects.keys()].find(k => k.includes("generation-site-"));
   for (let n = 6; n <= 60; n++) objects.set(siteFirst.slice(0,-9) + String(n).padStart(4,"0") + ".json", {body:"{}",created:new Date().toISOString()});
   const second = await post("/api/guest/auth", {mode:"register",username:"second_guest",password:"sample-password"});
@@ -108,7 +138,7 @@ try {
   assert.equal(rejected.status,429); assert.match((await rejected.json()).error,/本站/); assert.equal(generationCalls,5);
   const logout = await fetch(base + "/api/guest/auth", { method: "DELETE", headers: { Cookie: cookie } });
   assert.match(logout.headers.get("set-cookie"), /Max-Age=0/i);
-  console.log("Guest registration, login, isolation, cooldown, daily quotas and logout passed.");
+  console.log("Guest login, image generation, isolation, cooldown, separate account quotas and shared site quota passed.");
 } finally {
   if (app.exitCode === null) { const closed = once(app, "exit"); app.kill(); await closed; }
   provider.closeAllConnections(); provider.close(); await rm(temp, { recursive: true, force: true });

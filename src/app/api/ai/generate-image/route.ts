@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getClassroomAI, gameModel, imageModel } from "@/lib/classroom-ai";
+import { getClassroomAI, gameModel } from "@/lib/classroom-ai";
+import { generateGameImage } from "@/lib/game-image";
 import { getSupabaseAdmin } from "@/lib/deepseek";
 
 export const maxDuration = 180;
@@ -41,17 +42,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "不支持的图片尺寸" }, { status: 400 });
     }
 
-    const client = getClassroomAI();
     const refinedPrompt = await refinePrompt(prompt);
-    const result = await client.images.generate({
-      model: imageModel,
-      prompt: refinedPrompt,
-      size: size || "1024x1024",
-      output_format: "png",
-      quality: "low",
-      n: 1,
-    });
-    const base64Image = result.data?.[0]?.b64_json;
+    const base64Image = await generateGameImage(refinedPrompt, size || "1024x1024");
 
     if (!base64Image) {
       return NextResponse.json({ error: "未能生成图片" }, { status: 500 });

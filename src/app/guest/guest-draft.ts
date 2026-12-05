@@ -1,7 +1,11 @@
 export type Phase = "ideation" | "create";
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 export type GameIdea = { name: string; type: string; rule: string; character: string; world: string };
-export type Draft = { id: string; idea: GameIdea; messages: ChatMessage[]; htmlCode: string };
+export type Artwork = { id: string; prompt: string };
+export type Draft = {
+  id: string; idea: GameIdea; messages: ChatMessage[]; htmlCode: string;
+  artwork?: Artwork[]; selectedArt?: string; gameArt?: string; imagePrompt?: string;
+};
 
 export const EMPTY_IDEA: GameIdea = { name: "", type: "", rule: "", character: "", world: "" };
 
@@ -24,6 +28,10 @@ export function readDraft(value: Partial<Draft>): Draft {
       m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string"
     ).slice(-20) : [],
     htmlCode: typeof value.htmlCode === "string" ? value.htmlCode : "",
+    artwork: Array.isArray(value.artwork) ? value.artwork.filter(a => a && typeof a.id === "string" && typeof a.prompt === "string") : [],
+    selectedArt: typeof value.selectedArt === "string" ? value.selectedArt : undefined,
+    gameArt: typeof value.gameArt === "string" ? value.gameArt : undefined,
+    imagePrompt: typeof value.imagePrompt === "string" ? value.imagePrompt : "",
   };
 }
 

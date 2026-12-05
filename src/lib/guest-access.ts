@@ -3,7 +3,7 @@ import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqua
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { getDB } from "@/lib/supabase-admin";
-import { GUEST_COOLDOWN_SECONDS, GUEST_DAILY_LIMIT, GUEST_SITE_DAILY_LIMIT } from "@/lib/guest-policy";
+import { GUEST_COOLDOWN_SECONDS, GUEST_DAILY_LIMIT, GUEST_IMAGE_DAILY_LIMIT, GUEST_SITE_DAILY_LIMIT } from "@/lib/guest-policy";
 
 export const GUEST_COOKIE = "vibe_guest_session";
 export const SESSION_AGE = 7 * 86400;
@@ -152,8 +152,11 @@ export async function limitGuestAuth(mode: "login" | "register", key: string) {
     await reserve("login-account-" + key, 900, 12, "该账号尝试次数过多，请稍后再试。");
   }
 }
-export async function reserveGeneration(id: string) {
-  const personalSlot = await reserve("generation-account-" + id, 86400, GUEST_DAILY_LIMIT, "今天的访客额度已用完，明天可以继续。", GUEST_COOLDOWN_SECONDS);
+export async function reserveGeneration(id: string, kind: "game" | "image" = "game") {
+  const image = kind === "image";
+  const personalSlot = await reserve((image ? "image-account-" : "generation-account-") + id, 86400,
+    image ? GUEST_IMAGE_DAILY_LIMIT : GUEST_DAILY_LIMIT,
+    image ? "今天的访客生图额度已用完，明天可以继续。" : "今天的访客游戏额度已用完，明天可以继续。", GUEST_COOLDOWN_SECONDS);
   try {
     await reserve("generation-site", 86400, GUEST_SITE_DAILY_LIMIT, "本站今天的访客生成额度已用完，请明天再来。");
   } catch (error) {
