@@ -1,7 +1,6 @@
 "use client";
 
-import { GameWindowBar } from "@/components/GameWindowBar";
-import { Image as ImageIcon } from "lucide-react";
+import { ArtworkWindow, DrawingAssistant } from "@/components/IdeationDrawing";
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { supabase } from "@/components/SupabaseProvider";
@@ -182,7 +181,6 @@ export default function ModuleIdeation({ userId }: Props) {
   const submittingImage = useRef(false);
   const [imageHistory, setImageHistory] = useState<{ url: string; prompt: string }[]>([]);
   const [selectedHistoryIdx, setSelectedHistoryIdx] = useState<number>(-1);
-  const aiChatEndRef = useRef<HTMLDivElement>(null);
 
   const CW = 800;
   const CH = 600;
@@ -753,48 +751,10 @@ export default function ModuleIdeation({ userId }: Props) {
               <button type="button" onClick={() => setRules((current) => [...current, ""])} className="btn-secondary mt-1 w-full border-dashed">添加规则</button>
             </div>
 
-            {/* AI对话生图 */}
-            <div className="flex flex-1 flex-col min-h-[15rem]">
-              <div className="flex items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-4 py-2.5">
-                <div className="w-8 h-8 flex-shrink-0"><XiaozhiAvatar state={generating ? "thinking" : "idle"} /></div>
-                <div>
-                   <h3 className="text-sm font-semibold text-zinc-800">AI 生图助手</h3>
-                   <p className="text-xs text-zinc-500">描述游戏画面，AI帮你生成图片</p>
-                </div>
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
-                {aiChatMessages.length === 0 && (
-                  <div className="text-center text-gray-400 py-6">
-                    <p className="text-3xl mb-2"> </p>
-                    <p className="text-sm">描述你想要的游戏画面</p>
-                  </div>
-                )}
-                {aiChatMessages.map((msg, i) => (
-                  <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                    <div className={`max-w-[85%] px-3 py-2 rounded-xl text-sm ${msg.role === "user" ? "bg-purple-500 text-white rounded-br-md" : "bg-gray-100 text-gray-700 rounded-bl-md"}`}>
-                      {msg.content}
-                    </div>
-                  </div>
-                ))}
-                {generating && (
-                  <div className="flex justify-start">
-                    <div className="bg-gray-100 rounded-xl px-3 py-2 text-sm"><span className="animate-pulse">  生成中...</span></div>
-                  </div>
-                )}
-                <div ref={aiChatEndRef} />
-              </div>
-              <div className="p-3 border-t border-gray-100">
-                <div className="flex gap-2">
-                  <input ref={promptRef} aria-label="画面描述" aria-describedby={promptHint ? "image-prompt-hint" : undefined}
-                    value={aiChatInput} onChange={(e) => { setAiChatInput(e.target.value); setPromptHint(""); }}
-                    onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) handleAiChatSend(); }}
-                    placeholder="描述游戏画面..." className="min-w-0 flex-1 px-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:border-purple-400 outline-none" disabled={generating} />
-                  <VoiceButton onResult={(text) => { if (!submittingImage.current) { setAiChatInput(text); setPromptHint(""); } }} size="sm" />
-                  <button type="button" onClick={handleAiChatSend} disabled={generating} className="btn-primary shrink-0 disabled:bg-gray-200">{generating ? "生成中…" : "生成"}</button>
-                </div>
-                {promptHint && <p id="image-prompt-hint" role="status" className="mt-1 text-sm text-purple-700">{promptHint}</p>}
-              </div>
-            </div>
+            <DrawingAssistant messages={aiChatMessages} drawing={generating} prompt={aiChatInput}
+              inputRef={promptRef} hint={promptHint} onGenerate={handleAiChatSend}
+              onPrompt={text => { setAiChatInput(text); setPromptHint(""); }}
+              onVoice={text => { if (!submittingImage.current) { setAiChatInput(text); setPromptHint(""); } }} />
 
             {/* 保存按钮 */}
             <div className="p-3 border-t border-gray-100">
@@ -804,54 +764,24 @@ export default function ModuleIdeation({ userId }: Props) {
             </div>
           </div>
 
-          {/* 右侧：AI生图结果 + 历史版本 */}
-          <div className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
-            <GameWindowBar title="游戏画面" />
-            <div className="flex justify-end border-b border-zinc-100 px-3 py-2">
-              <a href="/student/tasks" className="btn-secondary">打开手绘工具</a>
-            </div>
-            {/* 图片区域 */}
-            <div className="flex-1 p-4 flex items-center justify-center min-h-0">
-              {savedDesignImage ? (
+          <ArtworkWindow src={savedDesignImage} alt="AI生成的游戏画面" onImageError={() => setSavedDesignImage(null)}
+            tools={<a href="/student/tasks" className="btn-secondary">打开手绘工具</a>}
+            history={imageHistory.length > 0 &&
+            imageHistory.map((img, i) => (
+              <button key={i} onClick={() => { setSelectedHistoryIdx(i); setSavedDesignImage(img.url); }}
+                className={`flex-shrink-0 w-20 h-14 rounded-lg border-2 overflow-hidden transition ${selectedHistoryIdx === i ? "border-purple-500 ring-2 ring-purple-300" : "border-gray-200 hover:border-purple-300"}`}>
                 <img
-                  src={savedDesignImage}
-                  alt="AI生成的游戏画面"
-                  className="max-w-full max-h-full rounded-xl border border-gray-200 shadow-sm object-contain"
+                  src={img.url}
+                  alt={`v${i + 1}`}
+                  className="w-full h-full object-cover"
                   onError={(e) => {
-                    // 图片加载失败时显示占位提示
-                    (e.target as HTMLImageElement).style.display = "none";
-                    setSavedDesignImage(null);
+                    // 图片加载失败时显示占位
+                    (e.target as HTMLImageElement).src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='56' fill='%23e5e7eb'%3E%3Crect width='80' height='56'/%3E%3Ctext x='40' y='28' text-anchor='middle' dy='.3em' fill='%239ca3af' font-size='10'%3E已过期%3C/text%3E%3C/svg%3E";
                   }}
                 />
-              ) : (
-                <div className="game-empty self-stretch rounded-lg">
-                  <div><ImageIcon size={38} aria-hidden="true" /><p>用 AI 生图助手生成游戏画面</p></div>
-                </div>
-              )}
-            </div>
-            {/* 历史版本 */}
-            {imageHistory.length > 0 && (
-              <div className="px-4 py-3 border-t border-gray-100 bg-gray-50">
-                <h4 className="text-xs font-bold text-gray-600 mb-2">  历史版本</h4>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {imageHistory.map((img, i) => (
-                    <button key={i} onClick={() => { setSelectedHistoryIdx(i); setSavedDesignImage(img.url); }}
-                      className={`flex-shrink-0 w-20 h-14 rounded-lg border-2 overflow-hidden transition ${selectedHistoryIdx === i ? "border-purple-500 ring-2 ring-purple-300" : "border-gray-200 hover:border-purple-300"}`}>
-                      <img
-                        src={img.url}
-                        alt={`v${i + 1}`}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          // 图片加载失败时显示占位
-                          (e.target as HTMLImageElement).src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='56' fill='%23e5e7eb'%3E%3Crect width='80' height='56'/%3E%3Ctext x='40' y='28' text-anchor='middle' dy='.3em' fill='%239ca3af' font-size='10'%3E已过期%3C/text%3E%3C/svg%3E";
-                        }}
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+              </button>
+            ))}
+          />
         </div>
       )}
 

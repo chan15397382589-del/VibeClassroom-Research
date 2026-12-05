@@ -6,6 +6,7 @@ import XiaozhiAvatar from "@/components/XiaozhiAvatar";
 import { GUEST_DAILY_LIMIT } from "@/lib/guest-policy";
 import { ART_FILE, clearGuestImages, pngDataUrl, saveGuestImage, useGuestImage } from "./guest-images";
 import GuestIdeation from "./GuestIdeation";
+import GuestArtworkHistory from "./GuestArtworkHistory";
 import GuestPreview, { type PreviewMode } from "./GuestPreview";
 import { EMPTY_IDEA, readDraft, savedDraft, visibleMessage, type ChatMessage, type Draft, type GameIdea, type Phase } from "./guest-draft";
 
@@ -310,7 +311,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
         {(error || saveError) && <p role="alert" style={{ flex: "none" }} className="mb-2 max-h-16 overflow-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{[error, saveError].filter(Boolean).join(" ")}</p>}
         {selected && temporaryImages[selected.id] && <p role="alert" style={{ flex: "none" }} className="px-3 py-1 text-sm">浏览器未能保存这张画面，请在离开前下载 PNG。</p>}
         {phase === "ideation" ? (
-          <GuestIdeation idea={idea} disabled={!loaded || busy} update={updateIdea} onContinue={() => { setError(""); setPhase("create"); }}
+          <GuestIdeation guestId={guestId} temporaryImages={temporaryImages} idea={idea} disabled={!loaded || busy} update={updateIdea} onContinue={() => { setError(""); setPhase("create"); }}
             artwork={draft.artwork || []} selectedArt={selected?.id} image={selectedImage.url} imageFailed={selectedImage.failed}
             drawing={drawing} prompt={draft.imagePrompt || ""} onPrompt={imagePrompt => setDraft(current => ({ ...current, imagePrompt }))}
             onDraw={drawImage} onSelect={id => setDraft(current => ({ ...current, selectedArt: id || undefined }))} />
@@ -344,10 +345,19 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
                 <button className="btn-secondary ml-auto shrink-0" disabled={!loaded || busy || !idea.name.trim() || !idea.rule.trim()} onClick={generateGame}>自动生成</button>
               </div>
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" role="log" aria-label="对话内容">
-                {selectedImage.url && selected && <figure className="flex items-center gap-2 rounded-lg bg-slate-50 p-2 text-sm">
-                  <img src={selectedImage.url} alt={selected.prompt} className="h-16 w-16 rounded-md object-contain" />
-                  <figcaption className="line-clamp-3 break-words">构思画面 · {selected.prompt}</figcaption>
-                </figure>}
+                {!!draft.artwork?.length && <div className="flex justify-start">
+                  <div className="min-w-0 max-w-[85%] space-y-2 rounded-2xl rounded-bl-md border border-indigo-200 bg-indigo-50 p-3">
+                    <h3 className="text-sm font-bold text-indigo-700">你在构思阶段的设计</h3>
+                    <div className="flex gap-2 overflow-x-auto pb-1" aria-label="选择游戏画面">
+                      <GuestArtworkHistory guestId={guestId} artwork={draft.artwork} selectedArt={selected?.id} disabled={busy}
+                        temporaryImages={temporaryImages} onSelect={id => setDraft(current => ({ ...current, selectedArt: id }))} />
+                    </div>
+                    {selected && selectedImage.url && <figure>
+                      <img src={selectedImage.url} alt={selected.prompt} className="max-h-52 w-full max-w-sm rounded-lg border border-indigo-200 object-contain" />
+                      <figcaption className="mt-1 break-words text-xs text-slate-600">{selected.prompt}</figcaption>
+                    </figure>}
+                  </div>
+                </div>}
                 {!messages.length && <p className="text-sm text-slate-600">告诉小智老师你想做什么游戏，或点击“自动生成”使用已保存的构思。</p>}
                 {messages.map((message, index) => (
                   <div key={index} className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
