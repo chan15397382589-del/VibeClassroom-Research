@@ -28,15 +28,6 @@ export function clearGuestImages(guestId: string) {
   return imageStore(guestId, "readwrite", store => store.clear());
 }
 
-export function pngDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
 export function useGuestImage(guestId: string, id: string | undefined, temporary?: string) {
   const [result, setResult] = useState({ id: "", url: "", failed: false });
   useEffect(() => {

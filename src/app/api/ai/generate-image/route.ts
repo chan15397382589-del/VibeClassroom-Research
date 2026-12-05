@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClassroomAI, gameModel } from "@/lib/classroom-ai";
 import { generateGameImage } from "@/lib/game-image";
+import { parseDrawingInput } from "@/lib/drawing-input";
 import { getSupabaseAdmin } from "@/lib/deepseek";
 
 export const maxDuration = 180;
@@ -32,23 +33,26 @@ export async function POST(req: NextRequest) {
     const { data: { user }, error: authError } = await getSupabaseAdmin().auth.getUser(token);
     if (authError || !user) return NextResponse.json({ error: "认证失败" }, { status: 401 });
 
-    const { prompt, size } = await req.json();
-
-    if (!prompt) {
-      return NextResponse.json({ error: "请提供描述" }, { status: 400 });
-    }
+    const input = await req.json();
+    const { size } = input;
+    let drawing;
+    try { drawing = parseDrawingInput(input, 20000); }
+    catch (cause) { return NextResponse.json({ error: cause instanceof Error ? cause.message : "画面请求无效。" }, { status: 400 }); }
 
     if (size && !["1024x1024", "1536x1024", "1024x1536", "auto"].includes(size)) {
       return NextResponse.json({ error: "不支持的图片尺寸" }, { status: 400 });
     }
 
-    const refinedPrompt = await refinePrompt(prompt);
-    const base64Image = await generateGameImage(refinedPrompt, size || "1024x1024");
+    const refinedPrompt = input.mode ? drawing.prompt : await refinePrompt(input.prompt);
+    const base64Image = await generateGameImage(refinedPrompt, size || "1024x1024", 0, drawing.reference);
 
     if (!base64Image) {
       return NextResponse.json({ error: "未能生成图片" }, { status: 500 });
     }
 
+    if (req.headers.get("accept") === "image/png") {
+      return new NextResponse(new Uint8Array(Buffer.from(base64Image, "base64")), { headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store" } });
+    }
     return NextResponse.json({
       image: `data:image/png;base64,${base64Image}`,
       prompt: refinedPrompt,

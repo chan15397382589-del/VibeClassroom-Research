@@ -1,19 +1,20 @@
 import { useRef, useState } from "react";
+import type { DrawingMode } from "@/lib/drawing-request";
 import { ChevronDown, Download, Pencil } from "lucide-react";
 import { ArtworkWindow, DrawingAssistant } from "@/components/IdeationDrawing";
 import VoiceButton from "@/components/VoiceButton";
 import type { Artwork, GameIdea } from "./guest-draft";
 import GuestArtworkHistory from "./GuestArtworkHistory";
-import { GUEST_IMAGE_DAILY_LIMIT, GUEST_IMAGE_PROMPT_MAX } from "@/lib/guest-policy";
+import { GUEST_COOLDOWN_SECONDS, GUEST_IMAGE_DAILY_LIMIT, GUEST_IMAGE_PROMPT_MAX } from "@/lib/guest-policy";
 
 const TYPES = ["跑酷", "躲避", "接物", "迷宫", "闯关"];
 
 export default function GuestIdeation({ guestId, temporaryImages, idea, disabled, update, onContinue, artwork, selectedArt,
-  image, imageFailed, drawing, prompt, onPrompt, onDraw, onSelect }: {
+  image, imageFailed, drawing, pendingPrompt, prompt, onPrompt, onDraw, onSelect }: {
   guestId: string; temporaryImages: Record<string, string>; idea: GameIdea; disabled: boolean;
   update: (field: keyof GameIdea, value: string) => void; onContinue: () => void;
   artwork: Artwork[]; selectedArt?: string; image: string; imageFailed: boolean; drawing: boolean;
-  prompt: string; onPrompt: (text: string) => void; onDraw: () => void; onSelect: (id: string) => void;
+  pendingPrompt: string; prompt: string; onPrompt: (text: string) => void; onDraw: (mode: DrawingMode) => void; onSelect: (id: string) => void;
 }) {
   const [extras, setExtras] = useState(false);
   const [hint, setHint] = useState("");
@@ -29,19 +30,19 @@ export default function GuestIdeation({ guestId, temporaryImages, idea, disabled
   function generate() {
     if (disabled) return;
     if (!prompt.trim()) {
-      setHint("请先描述你想画的游戏画面。");
+      setHint(selected ? "请告诉我，你想怎样修改这张图。" : "请先描述你想画的游戏画面。");
       promptInput.current?.focus();
       return;
     }
     setHint("");
-    onDraw();
+    onDraw(selected ? "edit" : "describe");
   }
 
   const messages = artwork.flatMap((art, i) => [
     { role: "user" as const, content: art.prompt },
     { role: "status" as const, content: `画面 ${i + 1} 已生成。` },
   ]);
-  if (drawing) messages.push({ role: "user", content: prompt });
+  if (drawing) messages.push({ role: "user", content: pendingPrompt });
   return (
     <div className="idea-workspace flex flex-col">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -82,7 +83,8 @@ export default function GuestIdeation({ guestId, temporaryImages, idea, disabled
             </div>
           </fieldset>
           <DrawingAssistant messages={messages} drawing={drawing} disabled={disabled} inputRef={promptInput} prompt={prompt} hint={hint}
-            maxLength={GUEST_IMAGE_PROMPT_MAX} description={`描述游戏画面，每天可生成 ${GUEST_IMAGE_DAILY_LIMIT} 次`}
+            editing={!!selected} rulesReady={!!idea.name.trim() && rules.some(r => !!r.trim())} onRules={() => { setHint(""); onDraw("rules"); }}
+            maxLength={GUEST_IMAGE_PROMPT_MAX} description={`生成和修改共用每天 ${GUEST_IMAGE_DAILY_LIMIT} 次，两次间隔 ${GUEST_COOLDOWN_SECONDS} 秒`}
             onPrompt={text => { onPrompt(text.slice(0, GUEST_IMAGE_PROMPT_MAX)); setHint(""); }} onGenerate={generate} />
           <div className="shrink-0 p-3 border-t border-gray-100">
             <button type="button" className="btn-primary w-full" disabled={disabled || !idea.name.trim() || !idea.rule.trim()} onClick={onContinue}>保存并进入游戏设计</button>

@@ -1,5 +1,8 @@
 "use client";
 
+import { describeRules, type DrawingMode } from "@/lib/drawing-request";
+import { drawingReference, pngDataUrl } from "@/lib/drawing-reference";
+import { saveIdeation } from "@/lib/save-ideation";
 import { ArtworkWindow, DrawingAssistant } from "@/components/IdeationDrawing";
 
 import { useState, useRef, useEffect, useCallback } from "react";
@@ -179,6 +182,14 @@ export default function ModuleIdeation({ userId }: Props) {
   const [promptHint, setPromptHint] = useState("");
   const promptRef = useRef<HTMLInputElement>(null);
   const submittingImage = useRef(false);
+  const pendingSave = useRef<{ design: Parameters<typeof saveIdeation>[1]; image: string } | null>(null);
+
+  async function flushArtwork(token: string) {
+    const pending = pendingSave.current;
+    if (!pending) return;
+    await saveIdeation(token, pending.design, pending.image);
+    if (pendingSave.current === pending) pendingSave.current = null;
+  }
   const [imageHistory, setImageHistory] = useState<{ url: string; prompt: string }[]>([]);
   const [selectedHistoryIdx, setSelectedHistoryIdx] = useState<number>(-1);
 
@@ -221,8 +232,10 @@ export default function ModuleIdeation({ userId }: Props) {
             if (task.game_name) setGameName(task.game_name);
             if (task.game_rules && task.game_rules.length > 0) {
               const r = task.game_rules;
-              setRules([r[0] || "", r[1] || "", r[2] || ""]);
+              setRules([...r, ...Array(Math.max(0, 3 - r.length)).fill("")]);
             }
+            let savedPrompt = "";
+            let restored: { url: string; prompt: string }[] = [];
             if (task.design_reason) {
               try {
                 const info = JSON.parse(task.design_reason);
@@ -231,17 +244,14 @@ export default function ModuleIdeation({ userId }: Props) {
                   if (predefined.includes(info.game_type)) setGameType(info.game_type);
                   else { setGameType("其他"); setCustomType(info.game_type); }
                 }
-                if (info.ai_prompt) {
+                if (typeof info.ai_prompt === "string" && info.ai_prompt) {
+                  savedPrompt = info.ai_prompt;
                   setAiChatMessages([
                     { role: "user", content: info.ai_prompt },
                     { role: "assistant", content: "已为你生成游戏画面，可在右侧查看。如需修改，请继续描述。" },
                   ]);
                 }
-                if (info.image_history && info.image_history.length > 0) {
-                  setImageHistory(info.image_history);
-                  setSelectedHistoryIdx(info.image_history.length - 1);
-                  setSavedDesignImage(info.image_history[info.image_history.length - 1].url);
-                }
+                if (Array.isArray(info.image_history)) restored = info.image_history.filter((h: { url?: string }) => h && typeof h.url === "string");
               } catch {
                 const typeMatch = task.design_reason.match(/游戏类型：(.+)/);
                 if (typeMatch) {
@@ -252,16 +262,14 @@ export default function ModuleIdeation({ userId }: Props) {
                 }
               }
             }
-            // 从 design_image 字段加载图片（兼容旧数据）
-            if (task.design_image) {
-              if (!savedDesignImage) {
-                setSavedDesignImage(task.design_image);
-              }
-              // 如果 imageHistory 为空，将 design_image 加入历史
-              if (imageHistory.length === 0 && task.design_image.startsWith("data:")) {
-                setImageHistory([{ url: task.design_image, prompt: "设计图" }]);
-                setSelectedHistoryIdx(0);
-              }
+            if (task.design_image && !restored.some(h => h.url === task.design_image)) restored.push({ url: task.design_image, prompt: savedPrompt || "设计图" });
+            if (restored.length) {
+              const matchingVersion = restored.findIndex(h => h.url === task.design_image && h.prompt === savedPrompt);
+              const selected = matchingVersion >= 0 ? matchingVersion : task.design_image
+                ? restored.findIndex(h => h.url === task.design_image) : restored.length - 1;
+              setImageHistory(restored);
+              setSelectedHistoryIdx(selected);
+              setSavedDesignImage(restored[selected].url);
             }
             if (task.duration_seconds) setDrawTime(task.duration_seconds);
             setDesignDone(true);
@@ -552,23 +560,9 @@ export default function ModuleIdeation({ userId }: Props) {
           imageData = drawCanvas.toDataURL("image/png");
         }
       }
-      const lastAiPrompt = aiChatMessages.filter(m => m.role === "user").pop()?.content || "";
-      await fetch("/api/student/tasks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          task_id: "1-1",
-          design_image: imageData,
-          game_rules: validRules,
-          game_name: gameName,
-          design_reason: JSON.stringify({
-            game_type: gameType || customType,
-            ai_prompt: lastAiPrompt,
-            image_history: imageHistory.map(h => ({ prompt: h.prompt, url: h.url })),
-          }),
-          duration_seconds: drawTime,
-        }),
-      });
+      const lastAiPrompt = imageHistory[selectedHistoryIdx]?.prompt || imageHistory.find(h => h.url === imageData)?.prompt || aiChatMessages.filter(m => m.role === "user").pop()?.content || "";
+      await flushArtwork(token);
+      await saveIdeation(token, { name: gameName, rules: validRules, gameType: gameType || customType, seconds: drawTime, prompt: lastAiPrompt }, imageData);
       setDesignDone(true);
       // 直接传递设计数据到游戏设计模块（避免重新从数据库加载）
       const designPayload = {
@@ -581,84 +575,54 @@ export default function ModuleIdeation({ userId }: Props) {
         }),
         design_image: imageData,
       };
-      localStorage.setItem("designData", JSON.stringify(designPayload));
+      try { localStorage.setItem("designData", JSON.stringify(designPayload)); }
+      catch { localStorage.removeItem("designData"); } // Large histories can be read from the saved classroom task.
       localStorage.setItem("gotoModule", "create");
       window.location.href = "/student?module=create";
     } catch { alert("保存失败"); }
   };
 
-  // AI生图（结合规则和对话历史）
-  const generateImage = async (prompt: string) => {
+  async function generateImage(mode: DrawingMode) {
     if (submittingImage.current) return;
-    submittingImage.current = true;
-    setGenerating(true);
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const token = session?.access_token;
-      if (!token) throw new Error("登录已过期，请重新登录后再生成。");
-
-      // 将规则融入提示词
-      const validRules = rules.filter((r) => r.trim());
-      const rulesText = validRules.length > 0
-        ? "游戏规则：" + validRules.map((r) => `如果${r}`).join("，") + "。"
-        : "";
-      const fullPrompt = `${prompt.trim()}。${rulesText}这是2D网页游戏的画面，扁平化卡通风格，色彩明快，适合儿童。`;
-
-      const res = await fetch("/api/ai/generate-image", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ prompt: fullPrompt }),
-      });
-      const data = await res.json();
-      if (res.ok && data.image) {
-        setAiChatInput("");
-        setSavedDesignImage(data.image);
-        setImageHistory((prev) => [...prev, { url: data.image, prompt }]);
-        setSelectedHistoryIdx(imageHistory.length);
-
-        // 自动保存到数据库
-        try {
-          await fetch("/api/student/tasks", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({
-              task_id: "1-1",
-              design_image: data.image,
-              game_rules: rules.filter((r) => r.trim()),
-              game_name: gameName,
-              design_reason: JSON.stringify({
-                game_type: gameType || customType,
-                ai_prompt: prompt,
-                image_history: [...imageHistory, { url: data.image, prompt }],
-              }),
-              duration_seconds: drawTime,
-            }),
-          });
-        } catch (err) { console.error(err); }
-      } else {
-        setAiChatMessages((prev) => [...prev, { role: "assistant", content: `生成失败：${data.error || "请重试"}` }]);
-      }
-    } catch (e: any) {
-      setAiChatMessages((prev) => [...prev, { role: "assistant", content: `生成失败：${e.message}` }]);
-    } finally {
-      submittingImage.current = false;
-      setGenerating(false);
-    }
-  };
-
-  // AI对话生图
-  const handleAiChatSend = async () => {
-    if (submittingImage.current) return;
-    const userMsg = aiChatInput.trim();
-    if (!userMsg) {
-      setPromptHint("请先描述你想画的游戏画面。");
+    const validRules = rules.map(r => r.trim()).filter(Boolean);
+    if (mode === "rules" && (!gameName.trim() || !validRules.length)) return;
+    const instruction = aiChatInput.trim();
+    if (mode !== "rules" && !instruction) {
+      setPromptHint(mode === "edit" ? "请告诉我，你想怎样修改这张图。" : "请先描述你想画的游戏画面。");
       promptRef.current?.focus();
       return;
     }
+    const source = savedDesignImage;
+    if (mode === "edit" && !source) return;
+    const prompt = mode === "rules" ? describeRules(gameName, validRules) : instruction;
+    submittingImage.current = true;
+    setGenerating(true);
     setPromptHint("");
-    setAiChatMessages((prev) => [...prev, { role: "user", content: userMsg }]);
-    await generateImage(userMsg);
-  };
+    setAiChatMessages(prev => [...prev, { role: "user", content: prompt }]);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw Error("登录已过期，请重新登录。");
+      await flushArtwork(session.access_token);
+      const response = await fetch("/api/ai/generate-image", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}`, Accept: "image/png" },
+        body: JSON.stringify({ mode, name: gameName, rules: validRules, prompt: mode === "rules" ? "" : instruction,
+          reference: mode === "edit" && source ? await drawingReference(source) : undefined }),
+      });
+      if (!response.ok) throw Error((await response.json().catch(() => ({}))).error || "图片生成失败，请重试。");
+      const blob = await response.blob();
+      if (blob.type !== "image/png" || !blob.size) throw Error("未收到完整的游戏画面。");
+      const image = await pngDataUrl(blob);
+      setSavedDesignImage(image);
+      setImageHistory(prev => [...prev, { url: image, prompt }]);
+      setSelectedHistoryIdx(imageHistory.length);
+      setAiChatMessages(prev => [...prev, { role: "assistant", content: `画面 ${imageHistory.length + 1} 已生成。` }]);
+      if (mode !== "rules") setAiChatInput("");
+      pendingSave.current = { design: { name: gameName, rules: validRules, gameType: gameType || customType, seconds: drawTime, prompt }, image };
+      await flushArtwork(session.access_token);
+    } catch (cause) {
+      setAiChatMessages(prev => [...prev, { role: "assistant", content: cause instanceof Error ? cause.message : "画面处理失败，请重试。" }]);
+    } finally { submittingImage.current = false; setGenerating(false); }
+  }
 
   return (
     <div className="idea-workspace flex flex-col">
@@ -732,9 +696,9 @@ export default function ModuleIdeation({ userId }: Props) {
             {/* 游戏名称 + 规则 */}
             <div className="p-4 border-b border-gray-100">
               <div className="mb-3">
-                <label className="text-base font-bold text-gray-800 mb-1.5 block">  游戏名称</label>
+                <label htmlFor="student-game-name" className="text-base font-bold text-gray-800 mb-1.5 block">游戏名称</label>
                 <div className="flex gap-2">
-                  <input value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="给游戏取个名字！" className="flex-1 px-3 py-2.5 border-2 border-gray-200 rounded-xl text-base focus:border-indigo-400 outline-none" />
+                  <input id="student-game-name" value={gameName} onChange={(e) => setGameName(e.target.value)} placeholder="给游戏取个名字！" className="flex-1 px-3 py-2.5 border-2 border-gray-200 rounded-xl text-base focus:border-indigo-400 outline-none" />
                   <VoiceButton onResult={(text) => setGameName((prev) => prev + text)} />
                 </div>
               </div>
@@ -752,23 +716,24 @@ export default function ModuleIdeation({ userId }: Props) {
             </div>
 
             <DrawingAssistant messages={aiChatMessages} drawing={generating} prompt={aiChatInput}
-              inputRef={promptRef} hint={promptHint} onGenerate={handleAiChatSend}
+              inputRef={promptRef} hint={promptHint} onGenerate={() => generateImage(savedDesignImage ? "edit" : "describe")}
+              onRules={() => generateImage("rules")} rulesReady={!!gameName.trim() && rules.some(r => !!r.trim())} editing={!!savedDesignImage}
               onPrompt={text => { setAiChatInput(text); setPromptHint(""); }}
               onVoice={text => { if (!submittingImage.current) { setAiChatInput(text); setPromptHint(""); } }} />
 
             {/* 保存按钮 */}
             <div className="p-3 border-t border-gray-100">
-              <button onClick={saveDesign} disabled={!gameName.trim()} className="btn-primary w-full disabled:bg-gray-200 disabled:text-gray-400">
+              <button onClick={saveDesign} disabled={generating || !gameName.trim()} className="btn-primary w-full disabled:bg-gray-200 disabled:text-gray-400">
                 保存并进入游戏设计
               </button>
             </div>
           </div>
 
-          <ArtworkWindow src={savedDesignImage} alt="AI生成的游戏画面" onImageError={() => setSavedDesignImage(null)}
+          <ArtworkWindow src={savedDesignImage} alt="AI生成的游戏画面" onImageError={() => setPromptHint("这张画面暂时无法读取，请选择其他版本或根据规则生成新图。")}
             tools={<a href="/student/tasks" className="btn-secondary">打开手绘工具</a>}
             history={imageHistory.length > 0 &&
             imageHistory.map((img, i) => (
-              <button key={i} onClick={() => { setSelectedHistoryIdx(i); setSavedDesignImage(img.url); }}
+              <button key={i} aria-label={`选择画面 ${i + 1}`} aria-pressed={selectedHistoryIdx === i} disabled={generating} onClick={() => { setSelectedHistoryIdx(i); setSavedDesignImage(img.url); }}
                 className={`flex-shrink-0 w-20 h-14 rounded-lg border-2 overflow-hidden transition ${selectedHistoryIdx === i ? "border-purple-500 ring-2 ring-purple-300" : "border-gray-200 hover:border-purple-300"}`}>
                 <img
                   src={img.url}

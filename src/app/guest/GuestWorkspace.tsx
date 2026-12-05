@@ -4,8 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Bot, Check, Gamepad2, Lightbulb, LogOut, Plus, RotateCcw, UserRound } from "lucide-react";
 import XiaozhiAvatar from "@/components/XiaozhiAvatar";
 import { GUEST_DAILY_LIMIT } from "@/lib/guest-policy";
-import { ART_FILE, clearGuestImages, pngDataUrl, saveGuestImage, useGuestImage } from "./guest-images";
+import { ART_FILE, clearGuestImages, saveGuestImage, useGuestImage } from "./guest-images";
 import GuestIdeation from "./GuestIdeation";
+import { describeRules, type DrawingMode } from "@/lib/drawing-request";
+import { drawingReference, pngDataUrl } from "@/lib/drawing-reference";
 import GuestArtworkHistory from "./GuestArtworkHistory";
 import GuestPreview, { type PreviewMode } from "./GuestPreview";
 import { EMPTY_IDEA, readDraft, savedDraft, visibleMessage, type ChatMessage, type Draft, type GameIdea, type Phase } from "./guest-draft";
@@ -42,6 +44,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [drawing, setDrawing] = useState(false);
+  const [pendingPrompt, setPendingPrompt] = useState("");
   const [temporaryImages, setTemporaryImages] = useState<Record<string, string>>({});
   const selected = draft.artwork?.find(a => a.id === draft.selectedArt);
   const selectedImage = useGuestImage(guestId, selected?.id, temporaryImages[selected?.id || ""]);
@@ -108,17 +111,22 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
     setDraft(current => ({ ...current, messages: update(current.messages) }));
   }
 
-  async function drawImage() {
-    const prompt = draft.imagePrompt?.trim();
+  async function drawImage(mode: DrawingMode) {
+    const rules = idea.rule.split("\n").map(r => r.trim()).filter(Boolean);
+    const prompt = mode === "rules" ? describeRules(idea.name, rules) : draft.imagePrompt?.trim();
+    if (mode === "rules" && (!idea.name.trim() || !rules.length)) return;
+    if (mode === "edit" && !selectedImage.url) { setError("当前画面尚未载入，请重新选择画面后再试。"); return; }
     if (!prompt || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setDrawing(true);
+    setPendingPrompt(prompt);
     setError("");
     try {
       const response = await fetch("/api/guest/image", {
         method: "POST", headers: { "Content-Type": "application/json", "X-Guest-Workspace": guestId },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ mode, name: idea.name, rules, prompt: mode === "rules" ? "" : prompt,
+          reference: mode === "edit" ? await drawingReference(selectedImage.url) : undefined }),
       });
       if (response.status === 409) { window.location.replace("/guest"); return; }
       if (response.status === 401) { window.location.replace("/login/guest"); return; }
@@ -132,7 +140,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
       const id = crypto.randomUUID();
       try { await saveGuestImage(guestId, id, url); }
       catch { setTemporaryImages(current => ({ ...current, [id]: url })); }
-      setDraft(current => ({ ...current, selectedArt: id, artwork: [...(current.artwork || []), { id, prompt }] }));
+      setDraft(current => ({ ...current, imagePrompt: mode === "rules" ? current.imagePrompt : "", selectedArt: id, artwork: [...(current.artwork || []), { id, prompt }] }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : "生图失败，请重试。"); }
     finally {
       busyRef.current = false;
@@ -313,7 +321,7 @@ export default function GuestWorkspace({ guestId }: { guestId: string }) {
         {phase === "ideation" ? (
           <GuestIdeation guestId={guestId} temporaryImages={temporaryImages} idea={idea} disabled={!loaded || busy} update={updateIdea} onContinue={() => { setError(""); setPhase("create"); }}
             artwork={draft.artwork || []} selectedArt={selected?.id} image={selectedImage.url} imageFailed={selectedImage.failed}
-            drawing={drawing} prompt={draft.imagePrompt || ""} onPrompt={imagePrompt => setDraft(current => ({ ...current, imagePrompt }))}
+            drawing={drawing} pendingPrompt={pendingPrompt} prompt={draft.imagePrompt || ""} onPrompt={imagePrompt => setDraft(current => ({ ...current, imagePrompt }))}
             onDraw={drawImage} onSelect={id => setDraft(current => ({ ...current, selectedArt: id || undefined }))} />
         ) : (
           <div className="create-workspace grid grid-cols-[minmax(148px,.46fr)_minmax(0,1fr)_minmax(0,1.25fr)] gap-3 max-lg:grid-cols-1">

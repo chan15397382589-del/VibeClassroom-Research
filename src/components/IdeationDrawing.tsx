@@ -7,9 +7,10 @@ import XiaozhiAvatar from "./XiaozhiAvatar";
 type DrawingMessage = { role: "user" | "assistant" | "status"; content: string };
 
 export function DrawingAssistant({ messages, drawing, prompt, onPrompt, onVoice, onGenerate, inputRef, hint,
-  disabled = false, maxLength, description = "描述游戏画面，AI帮你生成图片" }: {
+  onRules, rulesReady, editing, disabled = false, maxLength, description = "先生成游戏画面，再说说你想怎么改" }: {
   messages: DrawingMessage[]; drawing: boolean; prompt: string; onPrompt: (text: string) => void;
   onVoice?: (text: string) => void; onGenerate: () => void; inputRef?: Ref<HTMLInputElement>;
+  onRules: () => void; rulesReady: boolean; editing: boolean;
   hint?: string; disabled?: boolean; maxLength?: number; description?: string;
 }) {
   const log = useRef<HTMLDivElement>(null);
@@ -22,8 +23,11 @@ export function DrawingAssistant({ messages, drawing, prompt, onPrompt, onVoice,
         <div className="w-8 h-8 flex-shrink-0"><XiaozhiAvatar state={drawing ? "thinking" : "idle"} /></div>
         <div><h3 className="text-sm font-semibold text-zinc-800">AI 生图助手</h3><p className="text-xs text-zinc-500">{description}</p></div>
       </div>
+      <div className="shrink-0 px-3 pt-2">
+        <button type="button" className="btn-secondary w-full" onClick={onRules} disabled={disabled || drawing || !rulesReady}>根据规则生成图片</button>
+      </div>
       <div ref={log} role="log" aria-label="生图记录" className="min-h-0 flex-1 overflow-y-auto p-3 space-y-2">
-        {!messages.length && !drawing && <div className="py-6 text-center text-sm text-gray-400"><p className="mt-2">描述你想要的游戏画面</p></div>}
+        {!messages.length && !drawing && <div className="py-6 text-center text-sm text-gray-400"><p className="mt-2">填写游戏名称和至少一条规则后即可生成画面。</p></div>}
         {messages.map((msg, i) => (
           <div key={i} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
             <div className={`max-w-[85%] break-words px-3 py-2 rounded-xl text-sm ${msg.role === "user" ? "bg-purple-500 text-white rounded-br-md" : "bg-gray-100 text-gray-700 rounded-bl-md"}`}>{msg.content}</div>
@@ -33,12 +37,12 @@ export function DrawingAssistant({ messages, drawing, prompt, onPrompt, onVoice,
       </div>
       <fieldset className="min-w-0 border-t border-gray-100 p-3" disabled={disabled || drawing}>
         <div className="flex gap-2">
-          <input ref={inputRef} aria-label="画面描述" aria-describedby={hint ? "image-prompt-hint" : undefined} value={prompt} maxLength={maxLength}
-            onChange={e => onPrompt(e.target.value)} placeholder="描述游戏画面..."
+          <input ref={inputRef} aria-label={editing ? "画面修改要求" : "画面描述"} aria-describedby={hint ? "image-prompt-hint" : undefined} value={prompt} maxLength={maxLength}
+            onChange={e => onPrompt(e.target.value)} placeholder={editing ? "想改哪里？例如：把背景改成夜晚" : "也可以直接描述你想画的游戏画面"}
             onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) { e.preventDefault(); onGenerate(); } }}
             className="min-w-0 flex-1 px-3 py-2.5 border-2 border-gray-200 rounded-xl text-sm focus:border-purple-400 outline-none" />
           <VoiceButton size="sm" onResult={onVoice ?? onPrompt} />
-          <button type="button" onClick={onGenerate} className="btn-primary shrink-0 disabled:bg-gray-200">{drawing ? "生成中…" : "生成"}</button>
+          <button type="button" onClick={onGenerate} className="btn-primary shrink-0 disabled:bg-gray-200">{drawing ? "处理中…" : editing ? "修改图片" : "生成"}</button>
         </div>
         {hint && <p id="image-prompt-hint" role="status" className="mt-1 text-sm text-purple-700">{hint}</p>}
       </fieldset>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/deepseek";
+import { saveStudentArtwork } from "@/lib/student-artwork";
 
 // 获取当前用户
 async function getUser(req: NextRequest) {
@@ -34,6 +35,10 @@ export async function GET(req: NextRequest) {
       .maybeSingle();
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (taskId === "1-1" && data) {
+      const body = new Blob([JSON.stringify([data])], { type: "application/json" });
+      return new Response(body.stream(), { headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
+    }
     return NextResponse.json(data ? [data] : []);
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });
@@ -46,6 +51,7 @@ export async function POST(req: NextRequest) {
     const user = await getUser(req);
     if (!user) return NextResponse.json({ error: "未登录" }, { status: 401 });
 
+    if (req.headers.get("content-type")?.startsWith("multipart/form-data")) return await saveStudentArtwork(user.id, await req.formData());
     const body = await req.json();
     const { task_id, design_image, game_rules, game_name, design_reason, discussion_notes, revision_notes, duration_seconds, save_count, undo_count } = body;
 
